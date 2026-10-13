@@ -1,0 +1,16 @@
+.DS_Store
+.env
+.env.*
+!.env.example
+**/bin/
+**/obj/
+**/.nuxt/
+**/.output/
+**/node_modules/
+**/.dart_tool/
+**/build/
+*.user
+*.suo
+coverage/
+docker-data/
+
