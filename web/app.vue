@@ -1,4 +1,5 @@
 <script setup lang="ts">
+const route = useRoute()
 const navigation = [
   { label: 'Übersicht', icon: '⌂', active: true }, { label: 'Werkstattplanung', icon: '▦' },
   { label: 'Arbeitsaufträge', icon: '◫' }, { label: 'Kunden & Fahrzeuge', icon: '◎' },
@@ -7,7 +8,8 @@ const navigation = [
 </script>
 
 <template>
-  <div class="app-shell">
+  <NuxtPage v-if="route.path === '/login'" />
+  <div v-else class="app-shell">
     <aside class="sidebar">
       <div class="brand"><span class="brand-mark">W</span><span>Werkstatt<span class="brand-muted">OS</span></span></div>
       <div class="tenant-switcher"><span class="tenant-dot" /> Müller &amp; Söhne GmbH <span>⌄</span></div>
@@ -24,4 +26,3 @@ const navigation = [
     </main>
   </div>
 </template>
-

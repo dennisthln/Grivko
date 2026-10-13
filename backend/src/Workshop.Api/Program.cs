@@ -5,6 +5,7 @@ using System.Security.Cryptography;
 using Microsoft.AspNetCore.Authentication.JwtBearer;
 using Microsoft.EntityFrameworkCore;
 using Microsoft.IdentityModel.Tokens;
+using Workshop.Api.Api;
 using Workshop.Api.Infrastructure;
 
 var builder = WebApplication.CreateBuilder(args);
@@ -29,6 +30,9 @@ builder.Services.AddAuthentication(JwtBearerDefaults.AuthenticationScheme).AddJw
 });
 builder.Services.AddAuthorization();
 builder.Services.AddControllers();
+builder.Services.AddSignalR();
+var allowedOrigins = builder.Configuration.GetSection("Cors:Origins").Get<string[]>() ?? ["http://localhost:3000"];
+builder.Services.AddCors(options => options.AddPolicy("Web", policy => policy.WithOrigins(allowedOrigins).AllowAnyHeader().AllowAnyMethod().AllowCredentials()));
 builder.Services.AddEndpointsApiExplorer();
 builder.Services.AddSwaggerGen();
 builder.Services.AddProblemDetails();
@@ -39,13 +43,16 @@ if (app.Environment.IsDevelopment())
     using var scope = app.Services.CreateScope();
     var db = scope.ServiceProvider.GetRequiredService<WorkshopDbContext>();
     await db.Database.EnsureCreatedAsync();
+    await DevelopmentSeed.SeedAsync(db, app.Configuration, CancellationToken.None);
 }
 app.UseExceptionHandler();
 app.UseSwagger();
 app.UseSwaggerUI();
 app.UseHttpsRedirection();
+app.UseCors("Web");
 app.UseAuthentication();
 app.UseAuthorization();
+app.MapHub<WorkshopHub>("/hubs/workshop");
 
 app.MapGet("/api/v1/health", () => Results.Ok(new { status = "ok", timestamp = DateTimeOffset.UtcNow }))
     .WithTags("System").AllowAnonymous();
@@ -74,10 +81,30 @@ app.MapGet("/api/v1/me", async (ITenantContext tenant, WorkshopDbContext db, Can
         permissions = membership.Roles.SelectMany(x => x.Permissions).Select(x => x.Code).Distinct().Order().ToArray()
     });
 }).RequireAuthorization().WithTags("Identity");
+app.MapCoreEndpoints();
 
 app.Run();
 
 public partial class Program { }
+
+internal static class DevelopmentSeed
+{
+    public static async Task SeedAsync(WorkshopDbContext db, IConfiguration configuration, CancellationToken ct)
+    {
+        var email = configuration["Seed:OwnerEmail"]?.Trim().ToLowerInvariant();
+        var password = configuration["Seed:OwnerPassword"];
+        if (string.IsNullOrWhiteSpace(email) || string.IsNullOrWhiteSpace(password) || await db.Users.AnyAsync(x => x.Email == email, ct)) return;
+        var tenant = new Workshop.Api.Domain.Tenant { Name = "Demo Werkstatt", Slug = "demo-werkstatt" };
+        var location = new Workshop.Api.Domain.Location { TenantId = tenant.Id, Name = "Hauptstandort", City = "Berlin" };
+        var user = new Workshop.Api.Domain.User { Email = email, DisplayName = "Demo Administrator", PasswordHash = PasswordService.Hash(password) };
+        var membership = new Workshop.Api.Domain.Membership { TenantId = tenant.Id, UserId = user.Id, LocationId = location.Id, EmployeeNumber = "ADMIN-001" };
+        var role = new Workshop.Api.Domain.Role { TenantId = tenant.Id, Name = "Owner / Administrator" };
+        db.AddRange(tenant, location, user, membership, role);
+        membership.Roles.Add(role);
+        db.Employees.Add(new Workshop.Api.Domain.Employee { TenantId = tenant.Id, UserId = user.Id, LocationId = location.Id, EmployeeNumber = "ADMIN-001", FirstName = "Demo", LastName = "Administrator", JobTitle = "Werkstattmanager", EmploymentStartDate = DateOnly.FromDateTime(DateTime.UtcNow) });
+        await db.SaveChangesAsync(ct);
+    }
+}
 
 public sealed record LoginRequest(string Email, string Password);
 

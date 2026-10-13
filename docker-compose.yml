@@ -27,11 +27,22 @@ services:
       Jwt__Issuer: ${JWT_ISSUER:-workshop-api}
       Jwt__Audience: ${JWT_AUDIENCE:-workshop-clients}
       Jwt__SigningKey: ${JWT_SIGNING_KEY:-replace-with-at-least-32-random-characters}
+      Seed__OwnerEmail: ${SEED_OWNER_EMAIL:-owner@example.com}
+      Seed__OwnerPassword: ${SEED_OWNER_PASSWORD:-change-me-owner-password}
     ports: ["8080:8080"]
     depends_on:
       postgres:
         condition: service_healthy
       redis:
+        condition: service_started
+
+  web:
+    build: ./web
+    environment:
+      NUXT_PUBLIC_API_BASE: http://localhost:8080/api/v1
+    ports: ["3000:3000"]
+    depends_on:
+      api:
         condition: service_started
 
 volumes:
