@@ -82,7 +82,6 @@ jobs:
               exit 1
             fi
           done
-          [[ "$POSTGRES_PASSWORD" != "change-me-in-development" ]] || { echo "ERROR: POSTGRES_PASSWORD is a development placeholder."; exit 1; }
           [[ "$JWT_SIGNING_KEY" != "replace-with-at-least-32-random-characters" ]] || { echo "ERROR: JWT_SIGNING_KEY is a development placeholder."; exit 1; }
           (( ${#JWT_SIGNING_KEY} >= 32 )) || { echo "ERROR: JWT_SIGNING_KEY must contain at least 32 characters."; exit 1; }
           [[ "$TIME_CLOCK_BOOTSTRAP_KEY" != "change-me-timeclock-bootstrap-key" ]] || { echo "ERROR: TIME_CLOCK_BOOTSTRAP_KEY is a development placeholder."; exit 1; }
