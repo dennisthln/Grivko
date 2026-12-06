@@ -109,11 +109,10 @@ jobs:
         env:
           SSH_PRIVATE_KEY: ${{ secrets.SSH_PRIVATE_KEY }}
           SSH_KEY_PASSPHRASE: ${{ secrets.SSH_KEY_PASSPHRASE }}
-          SSH_KNOWN_HOSTS: ${{ secrets.SSH_KNOWN_HOSTS }}
         run: |
           set -euo pipefail
-          if [[ -z "$SSH_PRIVATE_KEY" || -z "$SSH_KNOWN_HOSTS" ]]; then
-            echo "ERROR: SSH_PRIVATE_KEY and SSH_KNOWN_HOSTS must be configured in the production Environment."
+          if [[ -z "$SSH_PRIVATE_KEY" ]]; then
+            echo "ERROR: SSH_PRIVATE_KEY must be configured in the production Environment."
             exit 1
           fi
           install -m 700 -d "$HOME/.ssh"
@@ -123,10 +122,12 @@ jobs:
           askpass_path="$RUNNER_TEMP/grivko-ssh-askpass"
           trap 'rm -f "$key_path" "$askpass_path"' EXIT
           printf '%s\n' "$SSH_PRIVATE_KEY" > "$key_path"
-          printf '%s\n' "$SSH_KNOWN_HOSTS" > "$known_hosts_path"
+          cat > "$known_hosts_path" <<'KNOWN_HOSTS'
+          [kleverweb.de]:22022 ssh-ed25519 AAAAC3NzaC1lZDI1NTE5AAAAIBxU9DsxR+XBc3sN5yA8T9kovvEphXoQNi9DAanbdXLX
+          KNOWN_HOSTS
           chmod 600 "$key_path" "$known_hosts_path"
           if ! ssh-keygen -l -f "$known_hosts_path" >/dev/null 2>&1; then
-            echo "ERROR: SSH_KNOWN_HOSTS is invalid or unreadable."
+            echo "ERROR: The pinned SSH host key is invalid."
             exit 1
           fi
 

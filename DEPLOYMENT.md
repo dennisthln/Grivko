@@ -14,10 +14,9 @@ Create a GitHub Environment named `production` and configure these exact values 
 | Environment variable | `DEPLOY_PATH` | Existing absolute application directory on the server |
 | Environment variable | `COMPOSE_PROJECT_NAME` | Existing Compose project name; must match the deployment whose data volumes are to be retained |
 | Environment secret | `SSH_PRIVATE_KEY` | Private key for the deployment SSH account; it may be passphrase-protected |
-| Environment secret | `SSH_KEY_PASSPHRASE` | Optional passphrase for `SSH_PRIVATE_KEY`; required when that key is encrypted, left unset for an unencrypted key |
-| Environment secret | `SSH_KNOWN_HOSTS` | Strictly pinned known_hosts entry or entries for `DEPLOY_HOST` and `DEPLOY_PORT`; obtain and verify fingerprints through a trusted channel before saving |
+| Environment secret | `SSH_KEY_PASSPHRASE` | Passphrase for the encrypted `SSH_PRIVATE_KEY` |
 
-Do not use `ssh-keyscan` at deployment time. The workflow enforces `StrictHostKeyChecking=yes` against `SSH_KNOWN_HOSTS` and does not fall back to accepting unknown keys. For a non-default SSH port, the pinned entry must use `[DEPLOY_HOST]:DEPLOY_PORT` followed by the verified host-key type and public key. An error such as `No ED25519 host key is known for [host]:port` means the production `SSH_KNOWN_HOSTS` secret lacks a matching verified ED25519 entry for that exact host and port; update it only from a trusted fingerprint source, and keep strict checking enabled. SSH secrets are scoped to the setup step; the private-key file is removed after it is loaded into OpenSSH's agent, and the agent is stopped at job end. A missing or incorrect passphrase for an encrypted key fails with a generic key-loading error; secret values are not logged or written to `GITHUB_ENV`.
+Do not use `ssh-keyscan` at deployment time. The workflow embeds the already verified ED25519 host public key for `[kleverweb.de]:22022` and enforces `StrictHostKeyChecking=yes`; it has no `SSH_KNOWN_HOSTS` secret and does not accept unknown keys. SSH secrets are scoped to the setup step; the private-key file is removed after it is loaded into OpenSSH's agent, and the agent is stopped at job end. A missing or incorrect passphrase for the encrypted key fails with a generic key-loading error; secret values are not logged or written to `GITHUB_ENV`. If the server's host key changes, verify the replacement through a trusted channel and review the pinned key update before deployment.
 
 ## Server prerequisites
 
