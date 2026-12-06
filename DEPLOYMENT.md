@@ -4,7 +4,7 @@ GitHub Actions deploys on every push to `master`. A manual `workflow_dispatch` r
 
 ## GitHub configuration
 
-Create a GitHub Environment named `production` and configure the required items below. The workflow validates required values before rsync; empty values and listed development placeholders fail closed. `POSTGRES_PASSWORD` must be non-empty; the workflow accepts its value without a placeholder comparison. `MOBILE_APP_LATEST_VERSION` is optional. Runtime values come directly from this Environment. The workflow does not check for a server-side `.env` file or validate its contents, and does not read, upload, create, or require one or a temporary environment file.
+Create a GitHub Environment named `production` and configure the required items below. The workflow validates required values before rsync; required values must be non-empty, and `JWT_SIGNING_KEY` must contain at least 32 characters. `POSTGRES_PASSWORD` must be non-empty; the workflow accepts its value without a placeholder comparison. `MOBILE_APP_LATEST_VERSION` is optional. Runtime values come directly from this Environment. The workflow does not check for a server-side `.env` file or validate its contents, and does not read, upload, create, or require one or a temporary environment file.
 
 ### Environment variables (non-secret)
 
@@ -37,9 +37,9 @@ Create a GitHub Environment named `production` and configure the required items 
 | Name | Purpose |
 |---|---|
 | `POSTGRES_PASSWORD` | Database password; required and non-empty |
-| `JWT_SIGNING_KEY` | JWT signing key; at least 32 characters and not `replace-with-at-least-32-random-characters` |
-| `TIME_CLOCK_BOOTSTRAP_KEY` | Time-clock bootstrap key; not `change-me-timeclock-bootstrap-key` |
-| `SEED_OWNER_PASSWORD` | Owner password; not `change-me-owner-password` |
+| `JWT_SIGNING_KEY` | JWT signing key; required and at least 32 characters |
+| `TIME_CLOCK_BOOTSTRAP_KEY` | Time-clock bootstrap key (required and non-empty) |
+| `SEED_OWNER_PASSWORD` | Owner password (required and non-empty) |
 | `AI_GROQ_API_KEY` | Groq API key (required and non-empty) |
 | `AI_DEEPSEEK_API_KEY` | DeepSeek API key (required and non-empty) |
 | `SSH_PRIVATE_KEY` | SSH private key; it may be passphrase-protected |

@@ -3,7 +3,6 @@ import { apiFetch } from '~/services/api'
 import BackofficeFrame from '~/components/BackofficeFrame.vue'
 import UiPageHeader from '~/components/UiPageHeader.vue'
 import UiButton from '~/components/UiButton.vue'
-import UiCard from '~/components/UiCard.vue'
 import UiFormField from '~/components/UiFormField.vue'
 import UiStatusBadge from '~/components/UiStatusBadge.vue'
 import UiEmptyState from '~/components/UiEmptyState.vue'
@@ -13,10 +12,52 @@ const tasks = ref<any[]>([])
 const employees = ref<any[]>([])
 const loading = ref(true)
 const showForm = ref(false)
+const createDialog = ref<HTMLElement | null>(null)
+const titleInput = ref<HTMLInputElement | null>(null)
+let formOpener: HTMLElement | null = null
 const saving = ref(false)
 const error = ref('')
 const draggedTask = ref<any | null>(null)
 const dragOverStatus = ref('')
+
+async function openForm(event?: Event) {
+  if (!showForm.value) {
+    formOpener = event?.currentTarget instanceof HTMLElement
+      ? event.currentTarget
+      : document.activeElement instanceof HTMLElement ? document.activeElement : null
+  }
+  showForm.value = true
+  await nextTick()
+  titleInput.value?.focus()
+}
+
+function closeForm() {
+  if (saving.value) return
+  showForm.value = false
+  nextTick(() => formOpener?.focus())
+}
+
+function handleDialogKeydown(event: KeyboardEvent) {
+  if (event.key === 'Escape') {
+    event.preventDefault()
+    closeForm()
+    return
+  }
+  if (event.key !== 'Tab' || !createDialog.value) return
+  const focusable = createDialog.value.querySelectorAll<HTMLElement>(
+    'button:not([disabled]), input:not([disabled]), select:not([disabled]), textarea:not([disabled]), [tabindex]:not([tabindex="-1"])'
+  )
+  const first = focusable[0]
+  const last = focusable[focusable.length - 1]
+  if (!first || !last) return
+  if (event.shiftKey && document.activeElement === first) {
+    event.preventDefault()
+    last.focus()
+  } else if (!event.shiftKey && document.activeElement === last) {
+    event.preventDefault()
+    first.focus()
+  }
+}
 
 const columns = [
   { status: 'Open', label: 'Offen', tone: 'open' },
@@ -82,6 +123,7 @@ async function createTask() {
       employeeId: '',
     })
     showForm.value = false
+    nextTick(() => formOpener?.focus())
     await load()
   } catch (e: any) {
     error.value = e.message || 'Aufgabe konnte nicht erstellt werden.'
@@ -140,10 +182,10 @@ onMounted(load)
         <UiButton
           variant="primary"
           size="md"
-          :icon="showForm ? 'close' : 'plus'"
-          @click="showForm = !showForm"
+          icon="plus"
+          @click="openForm($event)"
         >
-          {{ showForm ? 'Schließen' : 'Neue Aufgabe' }}
+          Neue Aufgabe
         </UiButton>
       </template>
     </UiPageHeader>
@@ -153,17 +195,26 @@ onMounted(load)
       <span>{{ error }}</span>
     </div>
 
-    <!-- Create Task Form Card -->
-    <UiCard
-      v-if="showForm"
-      title="Neue Aufgabe erfassen"
-      eyebrow="Aufgabe erstellen"
-      subtitle="Zuständigkeit, Priorität und Zeitschätzung festlegen."
-      class="form-card"
-    >
+    <Teleport to="body">
+    <div v-if="showForm" class="task-dialog-backdrop" @click.self="closeForm" @keydown="handleDialogKeydown">
+      <section ref="createDialog" class="task-dialog" role="dialog" aria-modal="true" aria-labelledby="task-dialog-title" tabindex="-1">
+      <header class="task-dialog-header">
+        <div>
+          <span class="dialog-eyebrow">Aufgabe erstellen</span>
+          <h2 id="task-dialog-title">Neue Aufgabe erfassen</h2>
+          <p>Zuständigkeit, Priorität und Zeitschätzung festlegen.</p>
+        </div>
+        <button type="button" class="dialog-close" aria-label="Dialog schließen" :disabled="saving" @click="closeForm">×</button>
+      </header>
+      <div v-if="error" class="error-banner" role="alert">
+        <UiIcon name="alert" :size="16" />
+        <span>{{ error }}</span>
+      </div>
+      <form @submit.prevent="createTask">
       <div class="form-grid">
         <UiFormField label="Aufgabenbezeichnung" id="task-title" required class="col-span-2">
           <input
+            ref="titleInput"
             id="task-title"
             v-model="form.title"
             placeholder="z. B. Hebebühne 2 schmieren oder Reifenlager aufräumen…"
@@ -212,8 +263,8 @@ onMounted(load)
         </UiFormField>
       </div>
 
-      <template #footer>
-        <UiButton variant="secondary" size="md" @click="showForm = false">
+      <div class="dialog-actions">
+        <UiButton variant="secondary" size="md" :disabled="saving" @click="closeForm">
           Abbrechen
         </UiButton>
         <UiButton
@@ -221,12 +272,15 @@ onMounted(load)
           size="md"
           :loading="saving"
           :disabled="!form.title.trim()"
-          @click="createTask"
+          type="submit"
         >
           Aufgabe anlegen
         </UiButton>
-      </template>
-    </UiCard>
+      </div>
+      </form>
+      </section>
+    </div>
+    </Teleport>
 
     <!-- Kanban board -->
     <section class="kanban-board" aria-label="Aufgaben-Kanban">
@@ -241,7 +295,7 @@ onMounted(load)
           description="Alle anstehenden Aufgaben in der Werkstatt wurden bereits erledigt."
           icon="tasks"
           action-label="Erste Aufgabe erstellen"
-          @action="showForm = true"
+          @action="openForm()"
         />
       </div>
 
@@ -303,9 +357,16 @@ onMounted(load)
   font-size: 0.85rem;
 }
 
-.form-card {
-  margin-bottom: 24px;
-}
+.task-dialog-backdrop { position: fixed; inset: 0; z-index: 110; display: grid; place-items: center; padding: 16px; background: rgba(15, 23, 42, .48); }
+.task-dialog { box-sizing: border-box; width: min(680px, 100%); max-height: calc(100dvh - 32px); overflow-y: auto; padding: 24px; border: 1px solid var(--color-border-subtle); border-radius: var(--radius-lg); background: var(--color-surface); box-shadow: var(--shadow-xl); }
+.task-dialog-header { display: flex; justify-content: space-between; gap: 20px; margin-bottom: 22px; }
+.dialog-eyebrow { color: var(--color-primary); font-size: .72rem; font-weight: 800; text-transform: uppercase; letter-spacing: .08em; }
+.task-dialog-header h2 { margin: 5px 0; color: var(--color-text-main); font-size: 1.25rem; }
+.task-dialog-header p { margin: 0; color: var(--color-text-muted); font-size: .85rem; }
+.dialog-close { flex: 0 0 44px; width: 44px; height: 44px; border: 0; border-radius: var(--radius-sm); background: transparent; color: var(--color-text-muted); font-size: 1.7rem; cursor: pointer; }
+.dialog-close:hover { background: var(--color-surface-subtle); }
+.dialog-close:disabled { cursor: not-allowed; opacity: .5; }
+.dialog-actions { display: flex; justify-content: flex-end; gap: 10px; margin-top: 22px; }
 
 .form-grid {
   display: grid;
@@ -462,6 +523,9 @@ onMounted(load)
 }
 
 @media (max-width: 680px) {
+  .task-dialog { padding: 18px; }
+  .dialog-actions { flex-direction: column-reverse; }
+  .dialog-actions :deep(button) { width: 100%; }
   .task-row {
     flex-wrap: wrap;
   }
