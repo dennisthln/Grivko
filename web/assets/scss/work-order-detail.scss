@@ -1,0 +1,78 @@
+.billing-suggestions {
+  margin: 18px 0;
+  padding: 16px;
+  border: 1px solid #d9e9e7;
+  border-radius: 10px;
+  background: #f5fbfa;
+}
+
+.billing-suggestions-head,
+.billing-suggestion {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 14px;
+}
+
+.billing-suggestions-head {
+  padding-bottom: 10px;
+  border-bottom: 1px solid #dfedeb;
+}
+
+.billing-suggestions-head strong,
+.billing-suggestions-head small,
+.billing-suggestion strong,
+.billing-suggestion small {
+  display: block;
+}
+
+.billing-suggestions-head strong {
+  color: #146f73;
+  font-size: 12px;
+}
+
+.billing-suggestions-head small,
+.billing-suggestion small,
+.suggestion-note {
+  margin-top: 4px;
+  color: #71878a;
+  font-size: 10px;
+}
+
+.billing-suggestions-head > span {
+  color: #146f73;
+  font-size: 13px;
+  font-weight: 850;
+  white-space: nowrap;
+}
+
+.billing-suggestion {
+  padding: 12px 0;
+  border-bottom: 1px solid #dfedeb;
+}
+
+.billing-suggestion strong {
+  color: #35474e;
+  font-size: 11px;
+}
+
+.billing-suggestion .button {
+  flex-shrink: 0;
+}
+
+.suggestion-note {
+  margin-bottom: 0;
+}
+
+@media (max-width: 600px) {
+  .billing-suggestions-head,
+  .billing-suggestion {
+    align-items: flex-start;
+    flex-direction: column;
+  }
+
+  .billing-suggestion .button {
+    width: 100%;
+    justify-content: center;
+  }
+}

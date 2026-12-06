@@ -5,8 +5,9 @@ services:
       POSTGRES_DB: ${POSTGRES_DB:-workshop}
       POSTGRES_USER: ${POSTGRES_USER:-workshop}
       POSTGRES_PASSWORD: ${POSTGRES_PASSWORD:-change-me-in-development}
-    ports: ["5432:5432"]
     volumes: ["postgres-data:/var/lib/postgresql/data"]
+    cpus: "0.5"
+    mem_limit: 512m
     healthcheck:
       test: ["CMD-SHELL", "pg_isready -U $${POSTGRES_USER} -d $${POSTGRES_DB}"]
       interval: 5s
@@ -15,32 +16,63 @@ services:
 
   redis:
     image: redis:7-alpine
-    ports: ["6379:6379"]
     volumes: ["redis-data:/data"]
+    cpus: "0.5"
+    mem_limit: 512m
 
   api:
-    build: ./backend
+    build:
+      context: .
+      dockerfile: backend/Dockerfile
     environment:
-      ASPNETCORE_ENVIRONMENT: Development
+      ASPNETCORE_ENVIRONMENT: ${ASPNETCORE_ENVIRONMENT:-Development}
+      DOTNET_USE_POLLING_FILE_WATCHER: "1"
       ConnectionStrings__Database: Host=postgres;Port=5432;Database=${POSTGRES_DB:-workshop};Username=${POSTGRES_USER:-workshop};Password=${POSTGRES_PASSWORD:-change-me-in-development}
       ConnectionStrings__Redis: ${REDIS_CONNECTION:-redis:6379}
       Jwt__Issuer: ${JWT_ISSUER:-workshop-api}
       Jwt__Audience: ${JWT_AUDIENCE:-workshop-clients}
       Jwt__SigningKey: ${JWT_SIGNING_KEY:-replace-with-at-least-32-random-characters}
+      Firmware__StoragePath: ${FIRMWARE_STORAGE_PATH:-/app/storage/firmware}
+      TimeClock__BootstrapKey: ${TIME_CLOCK_BOOTSTRAP_KEY:-change-me-timeclock-bootstrap-key}
+      DataProtection__KeyRingPath: ${DATA_PROTECTION_KEY_RING_PATH:-/app/storage/timeclock-keys}
+      MobileApp__LatestVersion: ${MOBILE_APP_LATEST_VERSION:-0.1.0}
+      MobileApp__UpdateUrl: ${MOBILE_APP_UPDATE_URL:-https://play.google.com/store/apps/details?id=de.grivko.grivko}
       Seed__OwnerEmail: ${SEED_OWNER_EMAIL:-owner@example.com}
       Seed__OwnerPassword: ${SEED_OWNER_PASSWORD:-change-me-owner-password}
-    ports: ["8080:8080"]
+      Cors__Origins__0: ${CORS_ORIGIN_0:-https://werkstatt.kleverweb.de}
+      AI__Groq__ApiKey: ${AI_GROQ_API_KEY:-}
+      AI__Groq__BaseUrl: ${AI_GROQ_BASE_URL:-https://api.groq.com}
+      AI__Groq__TranscriptionModel: ${AI_GROQ_TRANSCRIPTION_MODEL:-whisper-large-v3-turbo}
+      AI__DeepSeek__ApiKey: ${AI_DEEPSEEK_API_KEY:-}
+      AI__DeepSeek__BaseUrl: ${AI_DEEPSEEK_BASE_URL:-https://api.deepseek.com}
+      AI__DeepSeek__Model: ${AI_DEEPSEEK_MODEL:-deepseek-chat}
+      OCR__BaseUrl: ${OCR_BASE_URL:-http://ocr:8081}
+    ports: ["127.0.0.1:${API_PORT:-49231}:8080"]
+    volumes: ["firmware-data:/app/storage/firmware", "timeclock-keys:/app/storage/timeclock-keys"]
+    cpus: "0.5"
+    mem_limit: 512m
     depends_on:
       postgres:
         condition: service_healthy
       redis:
         condition: service_started
 
+  ocr:
+    build:
+      context: .
+      dockerfile: ocr-service/Dockerfile
+    expose: ["8081"]
+    cpus: "2.0"
+    mem_limit: 2048m
+    restart: unless-stopped
+
   web:
     build: ./web
     environment:
-      NUXT_PUBLIC_API_BASE: http://localhost:8080/api/v1
-    ports: ["3000:3000"]
+      NUXT_PUBLIC_API_BASE: ${NUXT_PUBLIC_API_BASE:-https://werkstatt-api.kleverweb.de/api/v1}
+    ports: ["127.0.0.1:${WEB_PORT:-49230}:3000"]
+    cpus: "0.5"
+    mem_limit: 512m
     depends_on:
       api:
         condition: service_started
@@ -48,3 +80,9 @@ services:
 volumes:
   postgres-data:
   redis-data:
+  firmware-data:
+  timeclock-keys:
+
+networks:
+  default:
+    name: mywerkstatt-network

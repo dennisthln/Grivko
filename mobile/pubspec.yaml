@@ -1,7 +1,7 @@
 name: werkstatt_os_mobile
 description: Workshop OS employee application.
 publish_to: none
-version: 0.1.0+1
+version: 0.1.2+24
 environment:
   sdk: '>=3.5.0 <4.0.0'
 dependencies:
@@ -11,6 +11,11 @@ dependencies:
   go_router: ^14.6.2
   dio: ^5.7.0
   flutter_secure_storage: ^9.2.2
+  url_launcher: ^6.3.1
+  image_picker: ^1.1.2
+  record: ^6.1.1
+  path_provider: ^2.1.5
+  pdfx: ^2.11.0
   drift: ^2.22.1
   drift_flutter: ^0.2.2
   intl: ^0.19.0
