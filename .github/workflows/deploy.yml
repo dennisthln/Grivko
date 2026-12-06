@@ -11,7 +11,7 @@ on:
   workflow_dispatch:
     inputs:
       migrations_already_applied:
-        description: "Confirm that changed migrations were separately reviewed, approved, and applied by the database architect"
+        description: "Confirm the Database Architect reviewed the release migration set and verified in the production migration ledger that all migrations included in this run are already applied"
         required: false
         default: false
         type: boolean
@@ -35,6 +35,29 @@ jobs:
     steps:
       - name: Validate production deployment configuration
         shell: bash
+        env:
+          POSTGRES_DB: ${{ vars.POSTGRES_DB }}
+          POSTGRES_USER: ${{ vars.POSTGRES_USER }}
+          POSTGRES_PASSWORD: ${{ secrets.POSTGRES_PASSWORD }}
+          REDIS_CONNECTION: ${{ vars.REDIS_CONNECTION }}
+          JWT_ISSUER: ${{ vars.JWT_ISSUER }}
+          JWT_AUDIENCE: ${{ vars.JWT_AUDIENCE }}
+          JWT_SIGNING_KEY: ${{ secrets.JWT_SIGNING_KEY }}
+          FIRMWARE_STORAGE_PATH: ${{ vars.FIRMWARE_STORAGE_PATH }}
+          TIME_CLOCK_BOOTSTRAP_KEY: ${{ secrets.TIME_CLOCK_BOOTSTRAP_KEY }}
+          DATA_PROTECTION_KEY_RING_PATH: ${{ vars.DATA_PROTECTION_KEY_RING_PATH }}
+          MOBILE_APP_LATEST_VERSION: ${{ vars.MOBILE_APP_LATEST_VERSION }}
+          MOBILE_APP_UPDATE_URL: ${{ vars.MOBILE_APP_UPDATE_URL }}
+          SEED_OWNER_EMAIL: ${{ vars.SEED_OWNER_EMAIL }}
+          SEED_OWNER_PASSWORD: ${{ secrets.SEED_OWNER_PASSWORD }}
+          CORS_ORIGIN_0: ${{ vars.CORS_ORIGIN_0 }}
+          AI_GROQ_API_KEY: ${{ secrets.AI_GROQ_API_KEY }}
+          AI_GROQ_BASE_URL: ${{ vars.AI_GROQ_BASE_URL }}
+          AI_GROQ_TRANSCRIPTION_MODEL: ${{ vars.AI_GROQ_TRANSCRIPTION_MODEL }}
+          AI_DEEPSEEK_API_KEY: ${{ secrets.AI_DEEPSEEK_API_KEY }}
+          AI_DEEPSEEK_BASE_URL: ${{ vars.AI_DEEPSEEK_BASE_URL }}
+          AI_DEEPSEEK_MODEL: ${{ vars.AI_DEEPSEEK_MODEL }}
+          OCR_BASE_URL: ${{ vars.OCR_BASE_URL }}
         run: |
           set -euo pipefail
           required=(DEPLOY_HOST DEPLOY_USER DEPLOY_PORT DEPLOY_PATH COMPOSE_PROJECT_NAME)
@@ -45,15 +68,63 @@ jobs:
             fi
           done
           [[ "$DEPLOY_HOST" =~ ^[A-Za-z0-9.-]+$ ]] || { echo "ERROR: DEPLOY_HOST has an invalid format."; exit 1; }
+          [[ "$DEPLOY_HOST" == "kleverweb.de" ]] || { echo "ERROR: DEPLOY_HOST must match the pinned host key for kleverweb.de."; exit 1; }
           [[ "$DEPLOY_USER" =~ ^[A-Za-z_][A-Za-z0-9_-]*$ ]] || { echo "ERROR: DEPLOY_USER has an invalid format."; exit 1; }
           [[ "$DEPLOY_PORT" =~ ^[0-9]{1,5}$ ]] && (( DEPLOY_PORT >= 1 && DEPLOY_PORT <= 65535 )) || { echo "ERROR: DEPLOY_PORT must be between 1 and 65535."; exit 1; }
+          [[ "$DEPLOY_PORT" == "22022" ]] || { echo "ERROR: DEPLOY_PORT must match the pinned host key port 22022."; exit 1; }
           [[ "$DEPLOY_PATH" =~ ^/[A-Za-z0-9._/-]+$ && "$DEPLOY_PATH" != "/" && "$DEPLOY_PATH" != *..* ]] || { echo "ERROR: DEPLOY_PATH must be an absolute non-root path without '..'."; exit 1; }
           [[ "$COMPOSE_PROJECT_NAME" =~ ^[a-z0-9][a-z0-9_-]*$ ]] || { echo "ERROR: COMPOSE_PROJECT_NAME has an invalid format."; exit 1; }
+
+          app_values=(POSTGRES_DB POSTGRES_USER POSTGRES_PASSWORD REDIS_CONNECTION JWT_ISSUER JWT_AUDIENCE JWT_SIGNING_KEY FIRMWARE_STORAGE_PATH TIME_CLOCK_BOOTSTRAP_KEY DATA_PROTECTION_KEY_RING_PATH MOBILE_APP_LATEST_VERSION MOBILE_APP_UPDATE_URL SEED_OWNER_EMAIL SEED_OWNER_PASSWORD CORS_ORIGIN_0 AI_GROQ_API_KEY AI_GROQ_BASE_URL AI_GROQ_TRANSCRIPTION_MODEL AI_DEEPSEEK_API_KEY AI_DEEPSEEK_BASE_URL AI_DEEPSEEK_MODEL OCR_BASE_URL)
+          for name in "${app_values[@]}"; do
+            if [[ -z "${!name:-}" ]]; then
+              echo "ERROR: Required production Compose value '$name' is missing or empty. No files were transferred."
+              exit 1
+            fi
+          done
+          [[ "$POSTGRES_PASSWORD" != "change-me-in-development" ]] || { echo "ERROR: POSTGRES_PASSWORD is a development placeholder."; exit 1; }
+          [[ "$JWT_SIGNING_KEY" != "replace-with-at-least-32-random-characters" ]] || { echo "ERROR: JWT_SIGNING_KEY is a development placeholder."; exit 1; }
+          (( ${#JWT_SIGNING_KEY} >= 32 )) || { echo "ERROR: JWT_SIGNING_KEY must contain at least 32 characters."; exit 1; }
+          [[ "$TIME_CLOCK_BOOTSTRAP_KEY" != "change-me-timeclock-bootstrap-key" ]] || { echo "ERROR: TIME_CLOCK_BOOTSTRAP_KEY is a development placeholder."; exit 1; }
+          [[ "$SEED_OWNER_PASSWORD" != "change-me-owner-password" ]] || { echo "ERROR: SEED_OWNER_PASSWORD is a development placeholder."; exit 1; }
 
       - name: Checkout source
         uses: actions/checkout@v4
         with:
           fetch-depth: 0
+
+      - name: Validate production Compose configuration without displaying values
+        shell: bash
+        env:
+          POSTGRES_DB: ${{ vars.POSTGRES_DB }}
+          POSTGRES_USER: ${{ vars.POSTGRES_USER }}
+          POSTGRES_PASSWORD: ${{ secrets.POSTGRES_PASSWORD }}
+          REDIS_CONNECTION: ${{ vars.REDIS_CONNECTION }}
+          JWT_ISSUER: ${{ vars.JWT_ISSUER }}
+          JWT_AUDIENCE: ${{ vars.JWT_AUDIENCE }}
+          JWT_SIGNING_KEY: ${{ secrets.JWT_SIGNING_KEY }}
+          FIRMWARE_STORAGE_PATH: ${{ vars.FIRMWARE_STORAGE_PATH }}
+          TIME_CLOCK_BOOTSTRAP_KEY: ${{ secrets.TIME_CLOCK_BOOTSTRAP_KEY }}
+          DATA_PROTECTION_KEY_RING_PATH: ${{ vars.DATA_PROTECTION_KEY_RING_PATH }}
+          MOBILE_APP_LATEST_VERSION: ${{ vars.MOBILE_APP_LATEST_VERSION }}
+          MOBILE_APP_UPDATE_URL: ${{ vars.MOBILE_APP_UPDATE_URL }}
+          SEED_OWNER_EMAIL: ${{ vars.SEED_OWNER_EMAIL }}
+          SEED_OWNER_PASSWORD: ${{ secrets.SEED_OWNER_PASSWORD }}
+          CORS_ORIGIN_0: ${{ vars.CORS_ORIGIN_0 }}
+          AI_GROQ_API_KEY: ${{ secrets.AI_GROQ_API_KEY }}
+          AI_GROQ_BASE_URL: ${{ vars.AI_GROQ_BASE_URL }}
+          AI_GROQ_TRANSCRIPTION_MODEL: ${{ vars.AI_GROQ_TRANSCRIPTION_MODEL }}
+          AI_DEEPSEEK_API_KEY: ${{ secrets.AI_DEEPSEEK_API_KEY }}
+          AI_DEEPSEEK_BASE_URL: ${{ vars.AI_DEEPSEEK_BASE_URL }}
+          AI_DEEPSEEK_MODEL: ${{ vars.AI_DEEPSEEK_MODEL }}
+          OCR_BASE_URL: ${{ vars.OCR_BASE_URL }}
+          ASPNETCORE_ENVIRONMENT: Production
+        run: |
+          set -euo pipefail
+          if ! docker compose --env-file /dev/null config --quiet >/dev/null 2>&1; then
+            echo "ERROR: Production Compose configuration is invalid. Values were not displayed."
+            exit 1
+          fi
 
       - name: Block unreviewed database migration deployment
         shell: bash
@@ -103,14 +174,6 @@ jobs:
               exit 1
             fi
           fi
-
-      - name: Block deployment until the managed Compose runtime configuration source is confirmed
-        shell: bash
-        run: |
-          echo "ERROR: Deployment blocked before sync. docker-compose.yml resolves runtime values from the Compose process environment or a Compose env file; it cannot safely reuse values held only by existing containers."
-          echo "Confirm how the Container Manager supplies the complete Grivko Compose configuration during container recreation. No development defaults, secret transfer, temporary .env, sync, or restart will be used until that source is defined."
-          echo "See DEPLOYMENT.md for the required variable names and configuration-source blocker."
-          exit 1
 
       - name: Configure pinned SSH host verification
         shell: bash
@@ -171,8 +234,8 @@ jobs:
             -o UserKnownHostsFile="$HOME/.ssh/known_hosts" \
             -o ConnectTimeout=20 \
             "$DEPLOY_USER@$DEPLOY_HOST" \
-            "test -d '$DEPLOY_PATH' && command -v docker >/dev/null && docker compose version >/dev/null && command -v curl >/dev/null" || {
-              echo "ERROR: Remote deployment directory, Docker Compose, or curl prerequisite is missing. No files were transferred."
+            "test -d '$DEPLOY_PATH' && command -v bash >/dev/null && command -v base64 >/dev/null && command -v python3 >/dev/null && command -v docker >/dev/null && docker compose --env-file /dev/null version >/dev/null && command -v curl >/dev/null && command -v sleep >/dev/null" || {
+              echo "ERROR: Remote deployment directory or required tooling (bash, base64, python3, Docker Compose, curl, sleep) is missing. No files were transferred."
               exit 1
             }
 
@@ -194,48 +257,83 @@ jobs:
 
       - name: Build, restart services, and verify API health without removing volumes
         shell: bash
+        env:
+          POSTGRES_DB: ${{ vars.POSTGRES_DB }}
+          POSTGRES_USER: ${{ vars.POSTGRES_USER }}
+          POSTGRES_PASSWORD: ${{ secrets.POSTGRES_PASSWORD }}
+          REDIS_CONNECTION: ${{ vars.REDIS_CONNECTION }}
+          JWT_ISSUER: ${{ vars.JWT_ISSUER }}
+          JWT_AUDIENCE: ${{ vars.JWT_AUDIENCE }}
+          JWT_SIGNING_KEY: ${{ secrets.JWT_SIGNING_KEY }}
+          FIRMWARE_STORAGE_PATH: ${{ vars.FIRMWARE_STORAGE_PATH }}
+          TIME_CLOCK_BOOTSTRAP_KEY: ${{ secrets.TIME_CLOCK_BOOTSTRAP_KEY }}
+          DATA_PROTECTION_KEY_RING_PATH: ${{ vars.DATA_PROTECTION_KEY_RING_PATH }}
+          MOBILE_APP_LATEST_VERSION: ${{ vars.MOBILE_APP_LATEST_VERSION }}
+          MOBILE_APP_UPDATE_URL: ${{ vars.MOBILE_APP_UPDATE_URL }}
+          SEED_OWNER_EMAIL: ${{ vars.SEED_OWNER_EMAIL }}
+          SEED_OWNER_PASSWORD: ${{ secrets.SEED_OWNER_PASSWORD }}
+          CORS_ORIGIN_0: ${{ vars.CORS_ORIGIN_0 }}
+          AI_GROQ_API_KEY: ${{ secrets.AI_GROQ_API_KEY }}
+          AI_GROQ_BASE_URL: ${{ vars.AI_GROQ_BASE_URL }}
+          AI_GROQ_TRANSCRIPTION_MODEL: ${{ vars.AI_GROQ_TRANSCRIPTION_MODEL }}
+          AI_DEEPSEEK_API_KEY: ${{ secrets.AI_DEEPSEEK_API_KEY }}
+          AI_DEEPSEEK_BASE_URL: ${{ vars.AI_DEEPSEEK_BASE_URL }}
+          AI_DEEPSEEK_MODEL: ${{ vars.AI_DEEPSEEK_MODEL }}
+          OCR_BASE_URL: ${{ vars.OCR_BASE_URL }}
+          ASPNETCORE_ENVIRONMENT: Production
         run: |
           set -euo pipefail
-          ssh \
-            -p "$DEPLOY_PORT" \
-            -o BatchMode=yes \
-            -o StrictHostKeyChecking=yes \
-            -o UserKnownHostsFile="$HOME/.ssh/known_hosts" \
-            "$DEPLOY_USER@$DEPLOY_HOST" \
-            "bash -s -- '$DEPLOY_PATH' '$COMPOSE_PROJECT_NAME'" <<'REMOTE_DEPLOY'
-          set -euo pipefail
+          python3 - <<'PY'
+          import base64
+          import json
+          import os
+          import shlex
+          import subprocess
+
+          names = [
+              "POSTGRES_DB", "POSTGRES_USER", "POSTGRES_PASSWORD", "REDIS_CONNECTION",
+              "JWT_ISSUER", "JWT_AUDIENCE", "JWT_SIGNING_KEY", "FIRMWARE_STORAGE_PATH",
+              "TIME_CLOCK_BOOTSTRAP_KEY", "DATA_PROTECTION_KEY_RING_PATH",
+              "MOBILE_APP_LATEST_VERSION", "MOBILE_APP_UPDATE_URL", "SEED_OWNER_EMAIL",
+              "SEED_OWNER_PASSWORD", "CORS_ORIGIN_0", "AI_GROQ_API_KEY", "AI_GROQ_BASE_URL",
+              "AI_GROQ_TRANSCRIPTION_MODEL", "AI_DEEPSEEK_API_KEY", "AI_DEEPSEEK_BASE_URL",
+              "AI_DEEPSEEK_MODEL", "OCR_BASE_URL", "ASPNETCORE_ENVIRONMENT",
+          ]
+          values = {name: os.environ[name] for name in names}
+          if any("\x00" in value for value in values.values()):
+              raise SystemExit("ERROR: A production Compose value contains an unsupported NUL byte.")
+          payload = base64.b64encode(json.dumps(values, separators=(",", ":")).encode()).decode()
+          remote_script = r'''set -euo pipefail
           deploy_path=$1
           compose_project_name=$2
+          IFS= read -r config_payload || { echo "ERROR: Production Compose configuration was not received."; exit 1; }
+          mapfile -d '' -t app_values < <(builtin printf '%s' "$config_payload" | base64 --decode | python3 -c 'import json,sys; d=json.load(sys.stdin); [sys.stdout.buffer.write(d[k].encode()+b"\0") for k in d]')
+          names=(POSTGRES_DB POSTGRES_USER POSTGRES_PASSWORD REDIS_CONNECTION JWT_ISSUER JWT_AUDIENCE JWT_SIGNING_KEY FIRMWARE_STORAGE_PATH TIME_CLOCK_BOOTSTRAP_KEY DATA_PROTECTION_KEY_RING_PATH MOBILE_APP_LATEST_VERSION MOBILE_APP_UPDATE_URL SEED_OWNER_EMAIL SEED_OWNER_PASSWORD CORS_ORIGIN_0 AI_GROQ_API_KEY AI_GROQ_BASE_URL AI_GROQ_TRANSCRIPTION_MODEL AI_DEEPSEEK_API_KEY AI_DEEPSEEK_BASE_URL AI_DEEPSEEK_MODEL OCR_BASE_URL ASPNETCORE_ENVIRONMENT)
+          if (( ${#app_values[@]} != ${#names[@]} )); then echo "ERROR: Production Compose configuration was incomplete."; exit 1; fi
+          for i in "${!names[@]}"; do export "${names[$i]}=${app_values[$i]}"; done
           cd "$deploy_path"
-
-          ASPNETCORE_ENVIRONMENT=Production docker compose --project-name "$compose_project_name" up -d --build
-
-          api_mapping=$(docker compose --project-name "$compose_project_name" port api 8080 2>/dev/null) || {
-            echo "ERROR: Could not determine the API's published loopback port after Compose start."
-            exit 1
-          }
-          if [[ "$api_mapping" != 127.0.0.1:* ]]; then
-            echo "ERROR: The API is not published on the required loopback address."
-            exit 1
-          fi
+          docker compose --env-file /dev/null --project-name "$compose_project_name" up -d --build
+          api_mapping=$(docker compose --env-file /dev/null --project-name "$compose_project_name" port api 8080 2>/dev/null) || { echo "ERROR: Could not determine the API's published loopback port after Compose start."; exit 1; }
+          if [[ "$api_mapping" != 127.0.0.1:* ]]; then echo "ERROR: The API is not published on the required loopback address."; exit 1; fi
           api_port=${api_mapping##*:}
-          if [[ ! "$api_port" =~ ^[0-9]+$ ]]; then
-            echo "ERROR: The API published port is invalid; health verification cannot continue."
-            exit 1
-          fi
-
+          if [[ ! "$api_port" =~ ^[0-9]+$ ]]; then echo "ERROR: The API published port is invalid; health verification cannot continue."; exit 1; fi
           for attempt in {1..30}; do
             http_status=$(curl --noproxy '*' --silent --output /dev/null --max-time 2 --write-out '%{http_code}' "http://127.0.0.1:${api_port}/api/v1/health" || true)
-            if [[ "$http_status" == "200" ]]; then
-              echo "API health check passed at /api/v1/health with HTTP 200."
-              exit 0
-            fi
+            if [[ "$http_status" == "200" ]]; then echo "API health check passed at /api/v1/health with HTTP 200."; exit 0; fi
             sleep 2
           done
-
           echo "ERROR: API did not become healthy at /api/v1/health within 60 seconds."
           exit 1
-          REMOTE_DEPLOY
+          '''
+          remote_command = "bash -c " + shlex.quote(remote_script) + " -- " + shlex.quote(os.environ["DEPLOY_PATH"]) + " " + shlex.quote(os.environ["COMPOSE_PROJECT_NAME"])
+          ssh_command = [
+              "ssh", "-p", os.environ["DEPLOY_PORT"], "-o", "BatchMode=yes",
+              "-o", "StrictHostKeyChecking=yes", "-o", "UserKnownHostsFile=" + os.path.expanduser("~/.ssh/known_hosts"),
+              os.environ["DEPLOY_USER"] + "@" + os.environ["DEPLOY_HOST"],
+              remote_command,
+          ]
+          subprocess.run(ssh_command, input=(payload + "\n").encode(), check=True)
+          PY
 
       - name: Stop SSH agent
         if: always()
