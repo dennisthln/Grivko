@@ -223,6 +223,8 @@ internal static class DevelopmentSeed
         ("work-orders.workflow.manage", "Change workshop order workflow"),
         ("work-orders.notes.manage", "Add internal workshop order notes"),
         ("customers.manage", "Manage customers and vehicles"),
+        ("billing.read", "View invoices, payments and invoice PDFs"),
+        ("billing.manage", "Create, edit, finalize invoices and record payments"),
         ("tasks.manage", "Manage team tasks"),
         ("calendar.manage", "Manage workshop calendar"),
         ("calendar.read", "View workshop calendar"),

@@ -450,6 +450,8 @@ public sealed class Invoice : TenantEntity
     public decimal GrossTotal { get; set; }
     public decimal PaidTotal { get; set; }
     public string? Notes { get; set; }
+    public string? SellerSnapshotJson { get; set; }
+    public string? RecipientSnapshotJson { get; set; }
     public Customer? Customer { get; set; }
     public WorkOrder? WorkOrder { get; set; }
     public ICollection<InvoiceItem> Items { get; set; } = [];
