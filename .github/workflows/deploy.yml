@@ -1,6 +1,7 @@
 name: Deploy Grivko production
 
 permissions:
+  actions: read
   contents: read
 
 on:
@@ -8,7 +9,12 @@ on:
     branches:
       - master
   workflow_dispatch:
-    inputs: {}
+    inputs:
+      migrations_already_applied:
+        description: "Confirm that changed migrations were separately reviewed, approved, and applied by the database architect"
+        required: false
+        default: false
+        type: boolean
 
 concurrency:
   group: grivko-production-deploy
@@ -25,15 +31,13 @@ jobs:
       DEPLOY_PORT: ${{ vars.DEPLOY_PORT }}
       DEPLOY_PATH: ${{ vars.DEPLOY_PATH }}
       COMPOSE_PROJECT_NAME: ${{ vars.COMPOSE_PROJECT_NAME }}
-      SSH_PRIVATE_KEY: ${{ secrets.SSH_PRIVATE_KEY }}
-      SSH_KNOWN_HOSTS: ${{ secrets.SSH_KNOWN_HOSTS }}
 
     steps:
       - name: Validate production deployment configuration
         shell: bash
         run: |
           set -euo pipefail
-          required=(DEPLOY_HOST DEPLOY_USER DEPLOY_PORT DEPLOY_PATH COMPOSE_PROJECT_NAME SSH_PRIVATE_KEY SSH_KNOWN_HOSTS)
+          required=(DEPLOY_HOST DEPLOY_USER DEPLOY_PORT DEPLOY_PATH COMPOSE_PROJECT_NAME)
           for name in "${required[@]}"; do
             if [[ -z "${!name:-}" ]]; then
               echo "ERROR: GitHub production Environment configuration '$name' is missing. No files were transferred."
@@ -43,7 +47,7 @@ jobs:
           [[ "$DEPLOY_HOST" =~ ^[A-Za-z0-9.-]+$ ]] || { echo "ERROR: DEPLOY_HOST has an invalid format."; exit 1; }
           [[ "$DEPLOY_USER" =~ ^[A-Za-z_][A-Za-z0-9_-]*$ ]] || { echo "ERROR: DEPLOY_USER has an invalid format."; exit 1; }
           [[ "$DEPLOY_PORT" =~ ^[0-9]{1,5}$ ]] && (( DEPLOY_PORT >= 1 && DEPLOY_PORT <= 65535 )) || { echo "ERROR: DEPLOY_PORT must be between 1 and 65535."; exit 1; }
-          [[ "$DEPLOY_PATH" =~ ^/[A-Za-z0-9._/-]+$ && "$DEPLOY_PATH" != *..* ]] || { echo "ERROR: DEPLOY_PATH must be an absolute path without '..'."; exit 1; }
+          [[ "$DEPLOY_PATH" =~ ^/[A-Za-z0-9._/-]+$ && "$DEPLOY_PATH" != "/" && "$DEPLOY_PATH" != *..* ]] || { echo "ERROR: DEPLOY_PATH must be an absolute non-root path without '..'."; exit 1; }
           [[ "$COMPOSE_PROJECT_NAME" =~ ^[a-z0-9][a-z0-9_-]*$ ]] || { echo "ERROR: COMPOSE_PROJECT_NAME has an invalid format."; exit 1; }
 
       - name: Checkout source
@@ -54,27 +58,63 @@ jobs:
       - name: Block unreviewed database migration deployment
         shell: bash
         env:
-          BEFORE_SHA: ${{ github.event.before }}
+          GH_TOKEN: ${{ github.token }}
+          MIGRATIONS_ALREADY_APPLIED: ${{ inputs.migrations_already_applied }}
         run: |
           set -euo pipefail
-          if [[ "$GITHUB_EVENT_NAME" == "push" && "$BEFORE_SHA" =~ ^0+$ ]]; then
-            changed_files=$(git ls-tree -r --name-only "$GITHUB_SHA")
-          elif [[ "$GITHUB_EVENT_NAME" == "push" ]]; then
-            changed_files=$(git diff --name-only "$BEFORE_SHA" "$GITHUB_SHA")
+
+          # The newest successful run of this workflow on master represents the
+          # last completed production deployment. Query all pages so recent
+          # failed runs cannot hide the previous success.
+          if ! successful_shas=$(gh api --paginate \
+            "repos/${GITHUB_REPOSITORY}/actions/workflows/deploy.yml/runs?branch=master&per_page=100" \
+            --jq '.workflow_runs[] | select(.status == "completed" and .conclusion == "success" and .head_branch == "master" and (.event == "push" or .event == "workflow_dispatch")) | .head_sha' 2>/dev/null); then
+            baseline_lookup_failed=true
+            successful_shas=""
           else
-            # For manual dispatch, compare the selected commit with its first parent.
-            changed_files=$(git diff --name-only "$GITHUB_SHA^" "$GITHUB_SHA")
+            baseline_lookup_failed=false
           fi
-          if grep -Eq '^database/migrations/' <<<"$changed_files"; then
-            echo "ERROR: Deployment stopped before sync because database/migrations changed."
-            echo "The database architect must handle these migrations separately, after an explicit task and approval."
+
+          baseline_sha="${successful_shas%%$'\n'*}"
+          baseline_available=true
+          if [[ "$baseline_lookup_failed" == "true" || -z "$baseline_sha" ]] || \
+             ! git cat-file -e "${baseline_sha}^{commit}" 2>/dev/null || \
+             ! git merge-base --is-ancestor "$baseline_sha" "$GITHUB_SHA"; then
+            baseline_available=false
+          fi
+
+          if [[ "$baseline_available" != "true" ]]; then
+            if [[ "$GITHUB_EVENT_NAME" == "workflow_dispatch" && "$MIGRATIONS_ALREADY_APPLIED" == "true" ]]; then
+              echo "No valid successful-production baseline is available. Manual migrations_already_applied confirmation permits deployment after the separately approved DBA treatment; this workflow does not run migrations."
+              exit 0
+            fi
+            echo "ERROR: No valid baseline from a completed successful production deployment on master is available. Push deployments fail closed. For a manually approved recovery after DBA treatment, use workflow_dispatch with migrations_already_applied=true."
             exit 1
+          fi
+
+          changed_files=$(git diff --name-only "$baseline_sha" "$GITHUB_SHA")
+          if grep -Eq '^database/migrations/' <<<"$changed_files"; then
+            if [[ "$GITHUB_EVENT_NAME" == "workflow_dispatch" && "$MIGRATIONS_ALREADY_APPLIED" == "true" ]]; then
+              echo "Manual confirmation received: migrations since the last successful production deployment were separately handled. This workflow will not execute migrations."
+            else
+              echo "ERROR: Deployment stopped before sync because database/migrations changed since the last successful production deployment."
+              echo "The database architect must handle these migrations separately, after an explicit task and approval."
+              echo "After that, run workflow_dispatch on master and set migrations_already_applied=true."
+              exit 1
+            fi
           fi
 
       - name: Configure pinned SSH host verification
         shell: bash
+        env:
+          SSH_PRIVATE_KEY: ${{ secrets.SSH_PRIVATE_KEY }}
+          SSH_KNOWN_HOSTS: ${{ secrets.SSH_KNOWN_HOSTS }}
         run: |
           set -euo pipefail
+          if [[ -z "$SSH_PRIVATE_KEY" || -z "$SSH_KNOWN_HOSTS" ]]; then
+            echo "ERROR: SSH_PRIVATE_KEY and SSH_KNOWN_HOSTS must be configured in the production Environment."
+            exit 1
+          fi
           install -m 700 -d "$HOME/.ssh"
           umask 077
           printf '%s\n' "$SSH_PRIVATE_KEY" > "$HOME/.ssh/deploy_key"
@@ -83,7 +123,7 @@ jobs:
           ssh-keygen -l -f "$HOME/.ssh/known_hosts" >/dev/null
           ssh-keygen -y -f "$HOME/.ssh/deploy_key" >/dev/null
 
-      - name: Verify server prerequisites before sync
+      - name: Verify server prerequisites and production configuration before sync
         shell: bash
         run: |
           set -euo pipefail
@@ -94,10 +134,33 @@ jobs:
             -o UserKnownHostsFile="$HOME/.ssh/known_hosts" \
             -o ConnectTimeout=20 \
             "$DEPLOY_USER@$DEPLOY_HOST" \
-            "test -d '$DEPLOY_PATH' && test -f '$DEPLOY_PATH/.env' && command -v docker >/dev/null && docker compose version >/dev/null" || {
-              echo "ERROR: Remote deployment directory, preserved server-side .env, Docker, or Docker Compose prerequisite is missing. No files were transferred."
-              exit 1
+            "bash -s -- '$DEPLOY_PATH' '$COMPOSE_PROJECT_NAME'" <<'REMOTE_PREFLIGHT'
+          set -euo pipefail
+          deploy_path=$1
+          compose_project_name=$2
+
+          if [[ ! -d "$deploy_path" || ! -f "$deploy_path/.env" ]] || ! command -v docker >/dev/null 2>&1 || ! docker compose version >/dev/null 2>&1 || ! command -v curl >/dev/null 2>&1; then
+            echo "ERROR: Remote directory, preserved server-side .env, Docker Compose, or curl prerequisite is missing. No files were transferred."
+            exit 1
+          fi
+
+          cd "$deploy_path"
+          if ! env -u POSTGRES_PASSWORD -u JWT_SIGNING_KEY -u SEED_OWNER_PASSWORD -u TIME_CLOCK_BOOTSTRAP_KEY \
+            docker compose --env-file "$deploy_path/.env" --project-name "$compose_project_name" config --environment 2>/dev/null | awk -F= '
+            /^[^=]+=/{ key=$1; value=substr($0, index($0, "=") + 1); values[key]=value; seen[key]=1 }
+            END {
+              failed=0
+              if (!seen["POSTGRES_PASSWORD"] || values["POSTGRES_PASSWORD"] ~ /^[[:space:]]*$/ || values["POSTGRES_PASSWORD"] == "change-me-in-development") { print "Invalid production value: POSTGRES_PASSWORD"; failed=1 }
+              if (!seen["JWT_SIGNING_KEY"] || values["JWT_SIGNING_KEY"] ~ /^[[:space:]]*$/ || length(values["JWT_SIGNING_KEY"]) < 32 || values["JWT_SIGNING_KEY"] == "replace-with-at-least-32-random-characters") { print "Invalid production value: JWT_SIGNING_KEY (must be at least 32 characters)"; failed=1 }
+              if (!seen["SEED_OWNER_PASSWORD"] || values["SEED_OWNER_PASSWORD"] ~ /^[[:space:]]*$/ || values["SEED_OWNER_PASSWORD"] == "change-me-owner-password") { print "Invalid production value: SEED_OWNER_PASSWORD"; failed=1 }
+              if (!seen["TIME_CLOCK_BOOTSTRAP_KEY"] || values["TIME_CLOCK_BOOTSTRAP_KEY"] ~ /^[[:space:]]*$/ || values["TIME_CLOCK_BOOTSTRAP_KEY"] == "change-me-timeclock-bootstrap-key") { print "Invalid production value: TIME_CLOCK_BOOTSTRAP_KEY"; failed=1 }
+              exit failed
             }
+          '; then
+            echo "ERROR: Required production values are missing, use development placeholders, or fail Compose configuration. Values were checked only on the server and were not returned to Actions. No files were transferred."
+            exit 1
+          fi
+          REMOTE_PREFLIGHT
 
       - name: Sync application source (preserve remote .env)
         shell: bash
@@ -115,7 +178,7 @@ jobs:
             -e "ssh -i $HOME/.ssh/deploy_key -p $DEPLOY_PORT -o BatchMode=yes -o StrictHostKeyChecking=yes -o UserKnownHostsFile=$HOME/.ssh/known_hosts" \
             ./ "$DEPLOY_USER@$DEPLOY_HOST:$DEPLOY_PATH/"
 
-      - name: Build and restart services without removing volumes
+      - name: Build, restart services, and verify API health without removing volumes
         shell: bash
         run: |
           set -euo pipefail
@@ -125,4 +188,37 @@ jobs:
             -o StrictHostKeyChecking=yes \
             -o UserKnownHostsFile="$HOME/.ssh/known_hosts" \
             "$DEPLOY_USER@$DEPLOY_HOST" \
-            "cd '$DEPLOY_PATH' && ASPNETCORE_ENVIRONMENT=Production docker compose --project-name '$COMPOSE_PROJECT_NAME' up -d --build"
+            "bash -s -- '$DEPLOY_PATH' '$COMPOSE_PROJECT_NAME'" <<'REMOTE_DEPLOY'
+          set -euo pipefail
+          deploy_path=$1
+          compose_project_name=$2
+          cd "$deploy_path"
+
+          ASPNETCORE_ENVIRONMENT=Production docker compose --project-name "$compose_project_name" up -d --build
+
+          api_mapping=$(docker compose --project-name "$compose_project_name" port api 8080 2>/dev/null) || {
+            echo "ERROR: Could not determine the API's published loopback port after Compose start."
+            exit 1
+          }
+          if [[ "$api_mapping" != 127.0.0.1:* ]]; then
+            echo "ERROR: The API is not published on the required loopback address."
+            exit 1
+          fi
+          api_port=${api_mapping##*:}
+          if [[ ! "$api_port" =~ ^[0-9]+$ ]]; then
+            echo "ERROR: The API published port is invalid; health verification cannot continue."
+            exit 1
+          fi
+
+          for attempt in {1..30}; do
+            http_status=$(curl --noproxy '*' --silent --output /dev/null --max-time 2 --write-out '%{http_code}' "http://127.0.0.1:${api_port}/api/v1/health" || true)
+            if [[ "$http_status" == "200" ]]; then
+              echo "API health check passed at /api/v1/health with HTTP 200."
+              exit 0
+            fi
+            sleep 2
+          done
+
+          echo "ERROR: API did not become healthy at /api/v1/health within 60 seconds."
+          exit 1
+          REMOTE_DEPLOY

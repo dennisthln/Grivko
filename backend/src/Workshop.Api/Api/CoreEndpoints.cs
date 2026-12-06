@@ -356,10 +356,11 @@ public static class CoreEndpoints
         api.MapGet("/employees", async (ITenantContext tenant, WorkshopDbContext db, string? search, EmploymentStatus? status, CancellationToken ct) =>
         {
             if (tenant.TenantId is null || !await HasPermissionAsync(tenant, db, "employees.read", ct)) return Results.Forbid();
+            var canManage = await HasPermissionAsync(tenant, db, "employees.manage", ct);
             var query = db.Employees.AsNoTracking().Where(x => x.TenantId == tenant.TenantId);
             if (!string.IsNullOrWhiteSpace(search)) query = query.Where(x => (x.FirstName + " " + x.LastName).ToLower().Contains(search.ToLower()) || x.EmployeeNumber.ToLower().Contains(search.ToLower()));
             if (status is EmploymentStatus selectedStatus) query = query.Where(x => x.Status == selectedStatus);
-            return Results.Ok(await query.OrderBy(x => x.LastName).Select(EmployeeDto.Projection).ToListAsync(ct));
+            return Results.Ok(await query.OrderBy(x => x.LastName).Select(x => new EmployeeDto(x.Id, x.UserId, x.EmployeeNumber, x.FirstName, x.LastName, x.Phone, x.JobTitle, x.Status, x.WeeklyTargetHours, x.EmploymentStartDate, x.EmploymentEndDate, x.WorkScheduleType, x.WorkScheduleHours, x.WorkingDaysMask, x.Qualifications, canManage ? x.InternalNotes : null, x.LocationId, x.Location == null ? null : x.Location.Name)).ToListAsync(ct));
         }).WithTags("Employees");
         api.MapGet("/permissions", async (ITenantContext tenant, WorkshopDbContext db, CancellationToken ct) =>
         {
@@ -385,15 +386,20 @@ public static class CoreEndpoints
         api.MapPost("/employees", async (CreateEmployeeRequest request, ITenantContext tenant, WorkshopDbContext db, CancellationToken ct) =>
         {
             if (tenant.TenantId is null || tenant.UserId is null) return Results.Unauthorized();
-            if (string.IsNullOrWhiteSpace(request.FirstName) || string.IsNullOrWhiteSpace(request.LastName) || string.IsNullOrWhiteSpace(request.EmployeeNumber)) return Results.BadRequest(new { code = "invalid_employee", message = "First name, last name and employee number are required." });
-            if (!await db.Users.AnyAsync(x => x.Id == request.UserId && x.IsActive, ct)) return Results.BadRequest(new { code = "user_not_found" });
+            if (!await HasPermissionAsync(tenant, db, "employees.manage", ct)) return Results.Forbid();
+            if (!ValidEmployeeFields(request.FirstName, request.LastName, request.EmployeeNumber, request.Phone, request.JobTitle, request.Qualifications, request.InternalNotes, request.WeeklyTargetHours, request.WorkScheduleHours, request.WorkingDaysMask, request.EmploymentStartDate, request.EmploymentEndDate, request.Status, request.WorkScheduleType)) return Results.BadRequest(new { code = "invalid_employee_data" });
+            if (!await db.Users.AnyAsync(x => x.Id == request.UserId && x.IsActive, ct) || !await db.Memberships.AnyAsync(x => x.UserId == request.UserId && x.TenantId == tenant.TenantId && x.IsActive, ct)) return Results.BadRequest(new { code = "active_tenant_membership_required" });
+            if (request.LocationId is Guid locationId && !await db.Locations.AnyAsync(x => x.Id == locationId && x.TenantId == tenant.TenantId, ct)) return Results.BadRequest(new { code = "location_not_found" });
             if (await db.Employees.AnyAsync(x => x.TenantId == tenant.TenantId && (x.EmployeeNumber == request.EmployeeNumber || x.UserId == request.UserId), ct)) return Results.Conflict(new { code = "employee_exists" });
-            var employee = new Employee { TenantId = tenant.TenantId.Value, UserId = request.UserId, LocationId = request.LocationId, EmployeeNumber = request.EmployeeNumber.Trim(), FirstName = request.FirstName.Trim(), LastName = request.LastName.Trim(), Phone = request.Phone, JobTitle = request.JobTitle, EmploymentStartDate = request.EmploymentStartDate ?? DateOnly.FromDateTime(DateTime.UtcNow), WeeklyTargetHours = request.WeeklyTargetHours ?? 40, WorkScheduleType = request.WorkScheduleType ?? WorkScheduleType.Weekly, WorkScheduleHours = request.WorkScheduleHours ?? request.WeeklyTargetHours ?? 40, WorkingDaysMask = request.WorkingDaysMask ?? 31, Qualifications = request.Qualifications, InternalNotes = request.InternalNotes };
-            db.Employees.Add(employee); await db.SaveChangesAsync(ct); return Results.Created($"/api/v1/employees/{employee.Id}", EmployeeDto.From(employee));
+            var employee = new Employee { TenantId = tenant.TenantId.Value, UserId = request.UserId, LocationId = request.LocationId, EmployeeNumber = request.EmployeeNumber.Trim(), FirstName = request.FirstName.Trim(), LastName = request.LastName.Trim(), Phone = CleanOptional(request.Phone), JobTitle = CleanOptional(request.JobTitle), Status = request.Status ?? EmploymentStatus.Active, EmploymentStartDate = request.EmploymentStartDate ?? DateOnly.FromDateTime(DateTime.UtcNow), EmploymentEndDate = request.EmploymentEndDate, WeeklyTargetHours = request.WeeklyTargetHours ?? 40, WorkScheduleType = request.WorkScheduleType ?? WorkScheduleType.Weekly, WorkScheduleHours = request.WorkScheduleHours ?? request.WeeklyTargetHours ?? 40, WorkingDaysMask = request.WorkingDaysMask ?? 31, Qualifications = CleanOptional(request.Qualifications), InternalNotes = CleanOptional(request.InternalNotes) };
+            db.Employees.Add(employee); await db.SaveChangesAsync(ct); return Results.Created($"/api/v1/employees/{employee.Id}", EmployeeDto.From(employee, true));
         }).WithTags("Employees");
         api.MapPost("/employees/with-account", async (CreateEmployeeAccountRequest request, ITenantContext tenant, WorkshopDbContext db, CancellationToken ct) =>
         {
-            if (tenant.TenantId is null || string.IsNullOrWhiteSpace(request.Email) || string.IsNullOrWhiteSpace(request.Password) || request.Password.Length < 12) return Results.BadRequest(new { code = "invalid_account", message = "E-Mail und ein Passwort mit mindestens 12 Zeichen sind erforderlich." });
+            if (tenant.TenantId is null || tenant.UserId is null) return Results.Unauthorized();
+            if (!await HasPermissionAsync(tenant, db, "employees.manage", ct)) return Results.Forbid();
+            if (string.IsNullOrWhiteSpace(request.Email) || string.IsNullOrWhiteSpace(request.Password) || request.Password.Length < 12 || !ValidEmployeeFields(request.FirstName, request.LastName, request.EmployeeNumber, request.Phone, request.JobTitle, request.Qualifications, request.InternalNotes, request.WeeklyTargetHours, request.WorkScheduleHours, request.WorkingDaysMask, request.EmploymentStartDate, request.EmploymentEndDate, request.Status, request.WorkScheduleType)) return Results.BadRequest(new { code = "invalid_employee_data" });
+            if (request.LocationId is Guid locationId && !await db.Locations.AnyAsync(x => x.Id == locationId && x.TenantId == tenant.TenantId, ct)) return Results.BadRequest(new { code = "location_not_found" });
             var email = request.Email.Trim().ToLowerInvariant();
             if (await db.Users.AnyAsync(x => x.Email == email, ct)) return Results.Conflict(new { code = "email_exists" });
             if (await db.Employees.AnyAsync(x => x.TenantId == tenant.TenantId && x.EmployeeNumber == request.EmployeeNumber, ct)) return Results.Conflict(new { code = "employee_number_exists" });
@@ -401,9 +407,9 @@ public static class CoreEndpoints
             var user = new User { Email = email, DisplayName = $"{request.FirstName.Trim()} {request.LastName.Trim()}", PasswordHash = PasswordService.Hash(request.Password) };
             var membership = new Membership { TenantId = tenant.TenantId.Value, UserId = user.Id, LocationId = request.LocationId, EmployeeNumber = request.EmployeeNumber.Trim() };
             var role = await db.Roles.SingleOrDefaultAsync(x => x.TenantId == tenant.TenantId && x.Name == request.Role, ct) ?? new Role { TenantId = tenant.TenantId.Value, Name = string.IsNullOrWhiteSpace(request.Role) ? "Mechanic" : request.Role };
-            var employee = new Employee { TenantId = tenant.TenantId.Value, UserId = user.Id, LocationId = request.LocationId, EmployeeNumber = request.EmployeeNumber.Trim(), FirstName = request.FirstName.Trim(), LastName = request.LastName.Trim(), Phone = request.Phone, JobTitle = request.JobTitle, EmploymentStartDate = request.EmploymentStartDate ?? DateOnly.FromDateTime(DateTime.UtcNow), WeeklyTargetHours = request.WeeklyTargetHours ?? 40, WorkScheduleType = request.WorkScheduleType ?? WorkScheduleType.Weekly, WorkScheduleHours = request.WorkScheduleHours ?? request.WeeklyTargetHours ?? 40, WorkingDaysMask = request.WorkingDaysMask ?? 31, Qualifications = request.Qualifications };
+            var employee = new Employee { TenantId = tenant.TenantId.Value, UserId = user.Id, LocationId = request.LocationId, EmployeeNumber = request.EmployeeNumber.Trim(), FirstName = request.FirstName.Trim(), LastName = request.LastName.Trim(), Phone = CleanOptional(request.Phone), JobTitle = CleanOptional(request.JobTitle), Status = request.Status ?? EmploymentStatus.Active, EmploymentStartDate = request.EmploymentStartDate ?? DateOnly.FromDateTime(DateTime.UtcNow), EmploymentEndDate = request.EmploymentEndDate, WeeklyTargetHours = request.WeeklyTargetHours ?? 40, WorkScheduleType = request.WorkScheduleType ?? WorkScheduleType.Weekly, WorkScheduleHours = request.WorkScheduleHours ?? request.WeeklyTargetHours ?? 40, WorkingDaysMask = request.WorkingDaysMask ?? 31, Qualifications = CleanOptional(request.Qualifications), InternalNotes = CleanOptional(request.InternalNotes) };
             membership.Roles.Add(role); db.AddRange(user, membership, employee); if (role.Id != Guid.Empty && role.TenantId == tenant.TenantId && db.Entry(role).State == EntityState.Detached) db.Roles.Add(role); await db.SaveChangesAsync(ct); await transaction.CommitAsync(ct);
-            return Results.Created($"/api/v1/employees/{employee.Id}", EmployeeDto.From(employee));
+            return Results.Created($"/api/v1/employees/{employee.Id}", EmployeeDto.From(employee, true));
         }).WithTags("Employees");
         api.MapPost("/time-clock/devices", async (TimeClockDeviceRequest request, ITenantContext tenant, WorkshopDbContext db, CancellationToken ct) =>
         {
@@ -456,19 +462,35 @@ public static class CoreEndpoints
         api.MapGet("/employees/{id:guid}", async (Guid id, ITenantContext tenant, WorkshopDbContext db, CancellationToken ct) =>
         {
             if (!await HasPermissionAsync(tenant, db, "employees.read", ct)) return Results.Forbid();
-            var employee = await db.Employees.AsNoTracking().SingleOrDefaultAsync(x => x.Id == id && x.TenantId == tenant.TenantId, ct);
-            return employee is null ? Results.NotFound() : Results.Ok(EmployeeDto.From(employee));
+            var canManage = await HasPermissionAsync(tenant, db, "employees.manage", ct);
+            var employee = await db.Employees.AsNoTracking().Include(x => x.Location).SingleOrDefaultAsync(x => x.Id == id && x.TenantId == tenant.TenantId, ct);
+            return employee is null ? Results.NotFound() : Results.Ok(EmployeeDto.From(employee, canManage));
         }).WithTags("Employees");
         api.MapPatch("/employees/{id:guid}", async (Guid id, UpdateEmployeeRequest request, ITenantContext tenant, WorkshopDbContext db, CancellationToken ct) =>
         {
             if (!await HasPermissionAsync(tenant, db, "employees.manage", ct)) return Results.Forbid();
             var employee = await db.Employees.Include(x => x.Location).SingleOrDefaultAsync(x => x.Id == id && x.TenantId == tenant.TenantId, ct);
             if (employee is null) return Results.NotFound();
-            if (request.FirstName is not null && string.IsNullOrWhiteSpace(request.FirstName) || request.LastName is not null && string.IsNullOrWhiteSpace(request.LastName) || request.EmployeeNumber is not null && string.IsNullOrWhiteSpace(request.EmployeeNumber)) return Results.BadRequest(new { code = "invalid_employee_data" });
+            if (request.FirstName is not null && (string.IsNullOrWhiteSpace(request.FirstName) || request.FirstName.Length > 100) || request.LastName is not null && (string.IsNullOrWhiteSpace(request.LastName) || request.LastName.Length > 100) || request.EmployeeNumber is not null && (string.IsNullOrWhiteSpace(request.EmployeeNumber) || request.EmployeeNumber.Length > 50)) return Results.BadRequest(new { code = "invalid_employee_data" });
+            if (!TryOptionalString(request.Phone, 50, out var phone, out var phonePresent) || !TryOptionalString(request.JobTitle, 100, out var jobTitle, out var jobTitlePresent) || !TryOptionalString(request.Qualifications, 4000, out var qualifications, out var qualificationsPresent) || !TryOptionalString(request.InternalNotes, 4000, out var internalNotes, out var notesPresent) || !TryOptionalGuid(request.LocationId, out var locationId, out var locationPresent) || !TryOptionalDate(request.EmploymentEndDate, out var employmentEndDate, out var endDatePresent)) return Results.BadRequest(new { code = "invalid_employee_data" });
+            if (request.WeeklyTargetHours is decimal weekly && (weekly < 0 || weekly > 168) || request.WorkScheduleHours is decimal schedule && (schedule < 0 || schedule > 744) || request.WorkingDaysMask is int days && (days < 0 || days > 127) || request.Status is EmploymentStatus st && !Enum.IsDefined(st) || request.WorkScheduleType is WorkScheduleType scheduleType && !Enum.IsDefined(scheduleType) || endDatePresent && employmentEndDate is DateOnly end && end < (request.EmploymentStartDate ?? employee.EmploymentStartDate)) return Results.BadRequest(new { code = "invalid_employee_data" });
+            Location? updatedLocation = null;
+            Membership? employeeMembership = null;
+            if (locationPresent)
+            {
+                if (locationId is Guid loc)
+                {
+                    updatedLocation = await db.Locations.SingleOrDefaultAsync(x => x.Id == loc && x.TenantId == tenant.TenantId, ct);
+                    if (updatedLocation is null) return Results.BadRequest(new { code = "location_not_found" });
+                }
+                var activeMemberships = await db.Memberships.Where(x => x.UserId == employee.UserId && x.TenantId == tenant.TenantId && x.IsActive).ToListAsync(ct);
+                if (activeMemberships.Count != 1) return Results.Conflict(new { code = "employee_active_membership_not_unique", message = "Für diesen Mitarbeiter muss genau eine aktive Membership im aktuellen Tenant vorhanden sein, bevor der Standort geändert werden kann." });
+                employeeMembership = activeMemberships[0];
+            }
             if (request.EmployeeNumber is not null && await db.Employees.AnyAsync(x => x.TenantId == tenant.TenantId && x.Id != id && x.EmployeeNumber == request.EmployeeNumber.Trim(), ct)) return Results.Conflict(new { code = "employee_number_exists" });
-            employee.FirstName = request.FirstName?.Trim() ?? employee.FirstName; employee.LastName = request.LastName?.Trim() ?? employee.LastName; employee.EmployeeNumber = request.EmployeeNumber?.Trim() ?? employee.EmployeeNumber; employee.Phone = request.Phone ?? employee.Phone; employee.JobTitle = request.JobTitle ?? employee.JobTitle; employee.Status = request.Status ?? employee.Status; employee.LocationId = request.LocationId ?? employee.LocationId; employee.WeeklyTargetHours = request.WeeklyTargetHours ?? employee.WeeklyTargetHours; employee.WorkScheduleType = request.WorkScheduleType ?? employee.WorkScheduleType; employee.WorkScheduleHours = request.WorkScheduleHours ?? employee.WorkScheduleHours; employee.WorkingDaysMask = request.WorkingDaysMask ?? employee.WorkingDaysMask; employee.EmploymentStartDate = request.EmploymentStartDate ?? employee.EmploymentStartDate; employee.EmploymentEndDate = request.EmploymentEndDate ?? employee.EmploymentEndDate; employee.Qualifications = request.Qualifications ?? employee.Qualifications; employee.InternalNotes = request.InternalNotes ?? employee.InternalNotes; employee.UpdatedAt = DateTimeOffset.UtcNow;
+            employee.FirstName = request.FirstName?.Trim() ?? employee.FirstName; employee.LastName = request.LastName?.Trim() ?? employee.LastName; employee.EmployeeNumber = request.EmployeeNumber?.Trim() ?? employee.EmployeeNumber; if (phonePresent) employee.Phone = phone; if (jobTitlePresent) employee.JobTitle = jobTitle; employee.Status = request.Status ?? employee.Status; if (locationPresent) { employee.LocationId = locationId; employee.Location = updatedLocation; employeeMembership!.LocationId = locationId; } employee.WeeklyTargetHours = request.WeeklyTargetHours ?? employee.WeeklyTargetHours; employee.WorkScheduleType = request.WorkScheduleType ?? employee.WorkScheduleType; employee.WorkScheduleHours = request.WorkScheduleHours ?? employee.WorkScheduleHours; employee.WorkingDaysMask = request.WorkingDaysMask ?? employee.WorkingDaysMask; employee.EmploymentStartDate = request.EmploymentStartDate ?? employee.EmploymentStartDate; if (endDatePresent) employee.EmploymentEndDate = employmentEndDate; if (qualificationsPresent) employee.Qualifications = qualifications; if (notesPresent) employee.InternalNotes = internalNotes; employee.UpdatedAt = DateTimeOffset.UtcNow;
             var user = await db.Users.SingleOrDefaultAsync(x => x.Id == employee.UserId, ct); if (user is not null && request.FirstName is not null || user is not null && request.LastName is not null) user!.DisplayName = $"{employee.FirstName} {employee.LastName}".Trim();
-            await db.SaveChangesAsync(ct); return Results.Ok(EmployeeDto.From(employee));
+            await db.SaveChangesAsync(ct); return Results.Ok(EmployeeDto.From(employee, true));
         }).WithTags("Employees");
         api.MapDelete("/employees/{id:guid}", async (Guid id, [FromBody] DeleteEmployeeRequest request, ITenantContext tenant, WorkshopDbContext db, CancellationToken ct) =>
         {
@@ -898,6 +920,37 @@ public static class CoreEndpoints
     private static Task<WorkOrder?> WorkOrderWithWorkflow(WorkshopDbContext db, Guid id, Guid? tenantId, CancellationToken ct) => db.WorkOrders.Include(x => x.Location).Include(x => x.Customer).Include(x => x.Vehicle).Include(x => x.Assignments).ThenInclude(x => x.Employee).Include(x => x.Operations).ThenInclude(x => x.Assignments).ThenInclude(x => x.Employee).Include(x => x.LineItems).Include(x => x.Activities).Include(x => x.Approvals).Include(x => x.Reception).AsNoTracking().SingleOrDefaultAsync(x => x.Id == id && x.TenantId == tenantId, ct);
     private static Task<bool> IsFirmwareAdminAsync(ITenantContext tenant, WorkshopDbContext db, CancellationToken ct) => tenant.UserId is not Guid userId || tenant.TenantId is not Guid tenantId ? Task.FromResult(false) : db.Memberships.Include(x => x.Roles).ThenInclude(x => x.Permissions).AnyAsync(x => x.UserId == userId && x.TenantId == tenantId && x.IsActive && x.Roles.Any(role => role.Name == "Owner / Administrator" || role.Permissions.Any(permission => permission.Code == "admin.panel")), ct);
     private static Task<bool> HasPermissionAsync(ITenantContext tenant, WorkshopDbContext db, string permission, CancellationToken ct) => tenant.UserId is not Guid userId || tenant.TenantId is not Guid tenantId ? Task.FromResult(false) : db.Memberships.Include(x => x.Roles).ThenInclude(x => x.Permissions).AnyAsync(x => x.UserId == userId && x.TenantId == tenantId && x.IsActive && x.Roles.Any(role => role.Name == "Owner / Administrator" || role.Permissions.Any(item => item.Code == permission)), ct);
+    private static string? CleanOptional(string? value) => string.IsNullOrWhiteSpace(value) ? null : value.Trim();
+    private static bool ValidEmployeeFields(string firstName, string lastName, string number, string? phone, string? title, string? qualifications, string? notes, decimal? weeklyHours, decimal? scheduleHours, int? days, DateOnly? start, DateOnly? end, EmploymentStatus? status, WorkScheduleType? scheduleType) =>
+        !string.IsNullOrWhiteSpace(firstName) && firstName.Trim().Length <= 100 && !string.IsNullOrWhiteSpace(lastName) && lastName.Trim().Length <= 100 && !string.IsNullOrWhiteSpace(number) && number.Trim().Length <= 50 &&
+        (phone?.Length ?? 0) <= 50 && (title?.Length ?? 0) <= 100 && (qualifications?.Length ?? 0) <= 4000 && (notes?.Length ?? 0) <= 4000 &&
+        (weeklyHours is null or >= 0 and <= 168) && (scheduleHours is null or >= 0 and <= 744) && (days is null or >= 0 and <= 127) &&
+        (start is null || end is null || end >= start) && (status is null || Enum.IsDefined(status.Value)) && (scheduleType is null || Enum.IsDefined(scheduleType.Value));
+    private static bool TryOptionalString(JsonElement value, int maxLength, out string? result, out bool present)
+    {
+        present = value.ValueKind != JsonValueKind.Undefined;
+        result = null;
+        if (!present || value.ValueKind == JsonValueKind.Null) return true;
+        if (value.ValueKind != JsonValueKind.String) return false;
+        var text = value.GetString();
+        if (text is null || text.Length > maxLength) return false;
+        result = CleanOptional(text);
+        return true;
+    }
+    private static bool TryOptionalGuid(JsonElement value, out Guid? result, out bool present)
+    {
+        present = value.ValueKind != JsonValueKind.Undefined; result = null;
+        if (!present || value.ValueKind == JsonValueKind.Null) return true;
+        if (value.ValueKind != JsonValueKind.String || !Guid.TryParse(value.GetString(), out var parsed) || parsed == Guid.Empty) return false;
+        result = parsed; return true;
+    }
+    private static bool TryOptionalDate(JsonElement value, out DateOnly? result, out bool present)
+    {
+        present = value.ValueKind != JsonValueKind.Undefined; result = null;
+        if (!present || value.ValueKind == JsonValueKind.Null) return true;
+        if (value.ValueKind != JsonValueKind.String || !DateOnly.TryParseExact(value.GetString(), "yyyy-MM-dd", System.Globalization.CultureInfo.InvariantCulture, System.Globalization.DateTimeStyles.None, out var parsed)) return false;
+        result = parsed; return true;
+    }
     private static async Task<Employee?> CurrentEmployee(WorkshopDbContext db, ITenantContext tenant, CancellationToken ct) => tenant.UserId is null || tenant.TenantId is null ? null : await db.Employees.SingleOrDefaultAsync(x => x.UserId == tenant.UserId && x.TenantId == tenant.TenantId && x.Status == EmploymentStatus.Active, ct);
     private static async Task<IResult> ChangeBreak(ITenantContext tenant, WorkshopDbContext db, bool start, CancellationToken ct) { var employee = await CurrentEmployee(db, tenant, ct); if (employee is null) return Results.Forbid(); var entry = await db.AttendanceEntries.Include(x => x.Breaks).SingleOrDefaultAsync(x => x.TenantId == tenant.TenantId && x.EmployeeId == employee.Id && x.Status == AttendanceStatus.Open, ct); if (entry is null) return Results.Conflict(new { code = "not_clocked_in" }); var open = entry.Breaks.SingleOrDefault(x => x.Status == BreakStatus.Open); if (start && open is not null) return Results.Conflict(new { code = "break_already_open" }); if (!start && open is null) return Results.Conflict(new { code = "no_open_break" }); if (start) db.BreakEntries.Add(new BreakEntry { TenantId = tenant.TenantId!.Value, AttendanceEntryId = entry.Id, StartedAt = DateTimeOffset.UtcNow }); else { open!.EndedAt = DateTimeOffset.UtcNow; open.Status = BreakStatus.Closed; } await db.SaveChangesAsync(ct); return Results.Ok(AttendanceDto.From(entry, DateTimeOffset.UtcNow)); }
     private static IResult SessionResult(CommandResult<WorkSessionResponse> result) => result.StatusCode switch { 200 => Results.Ok(result.Value), 404 => Results.NotFound(new { code = result.Code }), 409 => Results.Conflict(new { code = result.Code }), 403 => Results.Forbid(), _ => Results.BadRequest(new { code = result.Code }) };
@@ -917,9 +970,9 @@ public static class CoreEndpoints
     private static async Task<string> NextNumber(IQueryable<string> values, string prefix) { var current = await values.OrderByDescending(x => x).FirstOrDefaultAsync(); var number = current is not null && int.TryParse(current.Split('-').Last(), out var parsed) ? parsed + 1 : 1; return $"{prefix}-{DateTime.UtcNow:yyyy}-{number:0000}"; }
 }
 
-public sealed record CreateEmployeeRequest(Guid UserId, string FirstName, string LastName, string EmployeeNumber, Guid? LocationId, string? Phone, string? JobTitle, DateOnly? EmploymentStartDate, decimal? WeeklyTargetHours, string? Qualifications, string? InternalNotes, WorkScheduleType? WorkScheduleType = null, decimal? WorkScheduleHours = null, int? WorkingDaysMask = null);
-public sealed record CreateEmployeeAccountRequest(string Email, string Password, string FirstName, string LastName, string EmployeeNumber, string? Role, Guid? LocationId, string? Phone, string? JobTitle, DateOnly? EmploymentStartDate, decimal? WeeklyTargetHours, string? Qualifications, WorkScheduleType? WorkScheduleType = null, decimal? WorkScheduleHours = null, int? WorkingDaysMask = null);
-public sealed record UpdateEmployeeRequest(string? FirstName, string? LastName, string? EmployeeNumber, string? Phone, string? JobTitle, EmploymentStatus? Status, Guid? LocationId, decimal? WeeklyTargetHours, DateOnly? EmploymentStartDate, DateOnly? EmploymentEndDate, WorkScheduleType? WorkScheduleType, decimal? WorkScheduleHours, int? WorkingDaysMask, string? Qualifications, string? InternalNotes);
+public sealed record CreateEmployeeRequest(Guid UserId, string FirstName, string LastName, string EmployeeNumber, Guid? LocationId, string? Phone, string? JobTitle, DateOnly? EmploymentStartDate, decimal? WeeklyTargetHours, string? Qualifications, string? InternalNotes, WorkScheduleType? WorkScheduleType = null, decimal? WorkScheduleHours = null, int? WorkingDaysMask = null, EmploymentStatus? Status = null, DateOnly? EmploymentEndDate = null);
+public sealed record CreateEmployeeAccountRequest(string Email, string Password, string FirstName, string LastName, string EmployeeNumber, string? Role, Guid? LocationId, string? Phone, string? JobTitle, DateOnly? EmploymentStartDate, decimal? WeeklyTargetHours, string? Qualifications, WorkScheduleType? WorkScheduleType = null, decimal? WorkScheduleHours = null, int? WorkingDaysMask = null, string? InternalNotes = null, EmploymentStatus? Status = null, DateOnly? EmploymentEndDate = null);
+public sealed record UpdateEmployeeRequest(string? FirstName = null, string? LastName = null, string? EmployeeNumber = null, JsonElement Phone = default, JsonElement JobTitle = default, EmploymentStatus? Status = null, JsonElement LocationId = default, decimal? WeeklyTargetHours = null, DateOnly? EmploymentStartDate = null, JsonElement EmploymentEndDate = default, WorkScheduleType? WorkScheduleType = null, decimal? WorkScheduleHours = null, int? WorkingDaysMask = null, JsonElement Qualifications = default, JsonElement InternalNotes = default);
 public sealed record DeleteEmployeeRequest(string? Confirmation);
 public sealed record LeaveCreateRequest(Guid? EmployeeId, DateOnly StartDate, DateOnly EndDate, LeaveType Type, string? Note, decimal? HoursPerDay = null, bool ApproveImmediately = false);
 public sealed record LeaveDecisionRequest(string Status, string? Comment);
@@ -974,8 +1027,8 @@ public sealed record TimeClockHeartbeatRequest(string? DeviceId, string? Firmwar
 public sealed record RfidCardScanRequest(string DeviceId, string CardKey, string ScanId);
 public sealed record RfidAssignmentStartRequest(string? DeviceId);
 
-public sealed record EmployeeDto(Guid Id, Guid UserId, string EmployeeNumber, string FirstName, string LastName, string? Phone, string? JobTitle, EmploymentStatus Status, decimal WeeklyTargetHours, DateOnly EmploymentStartDate, DateOnly? EmploymentEndDate, WorkScheduleType WorkScheduleType, decimal WorkScheduleHours, int WorkingDaysMask, string? Qualifications, string? InternalNotes)
-{ public static EmployeeDto From(Employee x) => new(x.Id, x.UserId, x.EmployeeNumber, x.FirstName, x.LastName, x.Phone, x.JobTitle, x.Status, x.WeeklyTargetHours, x.EmploymentStartDate, x.EmploymentEndDate, x.WorkScheduleType, x.WorkScheduleHours, x.WorkingDaysMask, x.Qualifications, x.InternalNotes); public static System.Linq.Expressions.Expression<Func<Employee, EmployeeDto>> Projection => x => new(x.Id, x.UserId, x.EmployeeNumber, x.FirstName, x.LastName, x.Phone, x.JobTitle, x.Status, x.WeeklyTargetHours, x.EmploymentStartDate, x.EmploymentEndDate, x.WorkScheduleType, x.WorkScheduleHours, x.WorkingDaysMask, x.Qualifications, x.InternalNotes); }
+public sealed record EmployeeDto(Guid Id, Guid UserId, string EmployeeNumber, string FirstName, string LastName, string? Phone, string? JobTitle, EmploymentStatus Status, decimal WeeklyTargetHours, DateOnly EmploymentStartDate, DateOnly? EmploymentEndDate, WorkScheduleType WorkScheduleType, decimal WorkScheduleHours, int WorkingDaysMask, string? Qualifications, string? InternalNotes, Guid? LocationId, string? LocationName)
+{ public static EmployeeDto From(Employee x, bool includeInternalNotes = false) => new(x.Id, x.UserId, x.EmployeeNumber, x.FirstName, x.LastName, x.Phone, x.JobTitle, x.Status, x.WeeklyTargetHours, x.EmploymentStartDate, x.EmploymentEndDate, x.WorkScheduleType, x.WorkScheduleHours, x.WorkingDaysMask, x.Qualifications, includeInternalNotes ? x.InternalNotes : null, x.LocationId, x.Location?.Name); }
 public sealed record LeaveDto(Guid Id, Guid EmployeeId, string EmployeeName, DateOnly StartDate, DateOnly EndDate, LeaveType Type, LeaveRequestStatus Status, decimal? HoursPerDay, string? Note, string? ReviewComment)
 { public static LeaveDto From(LeaveRequest x) => new(x.Id, x.EmployeeId, $"{x.Employee?.FirstName} {x.Employee?.LastName}".Trim(), x.StartDate, x.EndDate, x.Type, x.Status, x.HoursPerDay, x.Note, x.ReviewComment); }
 public sealed record AttendanceDto(Guid? Id, DateTimeOffset? StartedAt, DateTimeOffset? EndedAt, AttendanceStatus? Status, AttendanceType? Type, int GrossSeconds, int BreakSeconds, int NetSeconds, IReadOnlyList<BreakDto> Breaks)
