@@ -108,6 +108,7 @@ jobs:
         shell: bash
         env:
           SSH_PRIVATE_KEY: ${{ secrets.SSH_PRIVATE_KEY }}
+          SSH_KEY_PASSPHRASE: ${{ secrets.SSH_KEY_PASSPHRASE }}
           SSH_KNOWN_HOSTS: ${{ secrets.SSH_KNOWN_HOSTS }}
         run: |
           set -euo pipefail
@@ -117,17 +118,44 @@ jobs:
           fi
           install -m 700 -d "$HOME/.ssh"
           umask 077
-          printf '%s\n' "$SSH_PRIVATE_KEY" > "$HOME/.ssh/deploy_key"
-          printf '%s\n' "$SSH_KNOWN_HOSTS" > "$HOME/.ssh/known_hosts"
-          chmod 600 "$HOME/.ssh/deploy_key" "$HOME/.ssh/known_hosts"
-          ssh-keygen -l -f "$HOME/.ssh/known_hosts" >/dev/null
-          ssh-keygen -y -f "$HOME/.ssh/deploy_key" >/dev/null
+          key_path="$HOME/.ssh/deploy_key"
+          known_hosts_path="$HOME/.ssh/known_hosts"
+          askpass_path="$RUNNER_TEMP/grivko-ssh-askpass"
+          trap 'rm -f "$key_path" "$askpass_path"' EXIT
+          printf '%s\n' "$SSH_PRIVATE_KEY" > "$key_path"
+          printf '%s\n' "$SSH_KNOWN_HOSTS" > "$known_hosts_path"
+          chmod 600 "$key_path" "$known_hosts_path"
+          if ! ssh-keygen -l -f "$known_hosts_path" >/dev/null 2>&1; then
+            echo "ERROR: SSH_KNOWN_HOSTS is invalid or unreadable."
+            exit 1
+          fi
+
+          eval "$(ssh-agent -s)" >/dev/null
+          {
+            printf 'SSH_AUTH_SOCK=%s\n' "$SSH_AUTH_SOCK"
+            printf 'SSH_AGENT_PID=%s\n' "$SSH_AGENT_PID"
+          } >> "$GITHUB_ENV"
+
+          if [[ -n "$SSH_KEY_PASSPHRASE" ]]; then
+            cat > "$askpass_path" <<'ASKPASS'
+          #!/bin/sh
+          printf '%s\n' "$SSH_KEY_PASSPHRASE"
+          ASKPASS
+            chmod 700 "$askpass_path"
+            if ! SSH_ASKPASS="$askpass_path" SSH_ASKPASS_REQUIRE=force DISPLAY=:0 setsid ssh-add "$key_path" </dev/null >/dev/null 2>&1; then
+              echo "ERROR: Could not load SSH private key; verify SSH_PRIVATE_KEY and, for an encrypted key, SSH_KEY_PASSPHRASE."
+              exit 1
+            fi
+          elif ! ssh-add "$key_path" </dev/null >/dev/null 2>&1; then
+            echo "ERROR: Could not load SSH private key; verify SSH_PRIVATE_KEY and set SSH_KEY_PASSPHRASE if the key is encrypted."
+            exit 1
+          fi
 
       - name: Verify server prerequisites and production configuration before sync
         shell: bash
         run: |
           set -euo pipefail
-          ssh -i "$HOME/.ssh/deploy_key" \
+          ssh \
             -p "$DEPLOY_PORT" \
             -o BatchMode=yes \
             -o StrictHostKeyChecking=yes \
@@ -175,14 +203,14 @@ jobs:
             --exclude='**/node_modules/' \
             --exclude='**/.nuxt/' \
             --exclude='**/.output/' \
-            -e "ssh -i $HOME/.ssh/deploy_key -p $DEPLOY_PORT -o BatchMode=yes -o StrictHostKeyChecking=yes -o UserKnownHostsFile=$HOME/.ssh/known_hosts" \
+            -e "ssh -p $DEPLOY_PORT -o BatchMode=yes -o StrictHostKeyChecking=yes -o UserKnownHostsFile=$HOME/.ssh/known_hosts" \
             ./ "$DEPLOY_USER@$DEPLOY_HOST:$DEPLOY_PATH/"
 
       - name: Build, restart services, and verify API health without removing volumes
         shell: bash
         run: |
           set -euo pipefail
-          ssh -i "$HOME/.ssh/deploy_key" \
+          ssh \
             -p "$DEPLOY_PORT" \
             -o BatchMode=yes \
             -o StrictHostKeyChecking=yes \
@@ -222,3 +250,12 @@ jobs:
           echo "ERROR: API did not become healthy at /api/v1/health within 60 seconds."
           exit 1
           REMOTE_DEPLOY
+
+      - name: Stop SSH agent
+        if: always()
+        shell: bash
+        run: |
+          set -euo pipefail
+          if [[ -n "${SSH_AGENT_PID:-}" ]] && kill -0 "$SSH_AGENT_PID" 2>/dev/null; then
+            ssh-agent -k >/dev/null 2>&1 || true
+          fi
