@@ -4,7 +4,7 @@ GitHub Actions deploys on every push to `master`. A manual `workflow_dispatch` r
 
 ## GitHub configuration
 
-Create a GitHub Environment named `production` and configure the required items below. The workflow validates required values before rsync; empty values and listed development placeholders fail closed. `MOBILE_APP_LATEST_VERSION` is optional. Runtime values come directly from this Environment. The workflow does not check for a server-side `.env` file or validate its contents, and does not read, upload, create, or require one or a temporary environment file.
+Create a GitHub Environment named `production` and configure the required items below. The workflow validates required values before rsync; empty values and listed development placeholders fail closed. `POSTGRES_PASSWORD` must be non-empty; the workflow accepts its value without a placeholder comparison. `MOBILE_APP_LATEST_VERSION` is optional. Runtime values come directly from this Environment. The workflow does not check for a server-side `.env` file or validate its contents, and does not read, upload, create, or require one or a temporary environment file.
 
 ### Environment variables (non-secret)
 
@@ -36,7 +36,7 @@ Create a GitHub Environment named `production` and configure the required items 
 
 | Name | Purpose |
 |---|---|
-| `POSTGRES_PASSWORD` | Database password; not `change-me-in-development` |
+| `POSTGRES_PASSWORD` | Database password; required and non-empty |
 | `JWT_SIGNING_KEY` | JWT signing key; at least 32 characters and not `replace-with-at-least-32-random-characters` |
 | `TIME_CLOCK_BOOTSTRAP_KEY` | Time-clock bootstrap key; not `change-me-timeclock-bootstrap-key` |
 | `SEED_OWNER_PASSWORD` | Owner password; not `change-me-owner-password` |
