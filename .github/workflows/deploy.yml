@@ -104,6 +104,14 @@ jobs:
             fi
           fi
 
+      - name: Block deployment until the managed Compose runtime configuration source is confirmed
+        shell: bash
+        run: |
+          echo "ERROR: Deployment blocked before sync. docker-compose.yml resolves runtime values from the Compose process environment or a Compose env file; it cannot safely reuse values held only by existing containers."
+          echo "Confirm how the Container Manager supplies the complete Grivko Compose configuration during container recreation. No development defaults, secret transfer, temporary .env, sync, or restart will be used until that source is defined."
+          echo "See DEPLOYMENT.md for the required variable names and configuration-source blocker."
+          exit 1
+
       - name: Configure pinned SSH host verification
         shell: bash
         env:
@@ -152,7 +160,7 @@ jobs:
             exit 1
           fi
 
-      - name: Verify server prerequisites and production configuration before sync
+      - name: Verify remote deployment directory and tooling before sync
         shell: bash
         run: |
           set -euo pipefail
@@ -163,33 +171,10 @@ jobs:
             -o UserKnownHostsFile="$HOME/.ssh/known_hosts" \
             -o ConnectTimeout=20 \
             "$DEPLOY_USER@$DEPLOY_HOST" \
-            "bash -s -- '$DEPLOY_PATH' '$COMPOSE_PROJECT_NAME'" <<'REMOTE_PREFLIGHT'
-          set -euo pipefail
-          deploy_path=$1
-          compose_project_name=$2
-
-          if [[ ! -d "$deploy_path" || ! -f "$deploy_path/.env" ]] || ! command -v docker >/dev/null 2>&1 || ! docker compose version >/dev/null 2>&1 || ! command -v curl >/dev/null 2>&1; then
-            echo "ERROR: Remote directory, preserved server-side .env, Docker Compose, or curl prerequisite is missing. No files were transferred."
-            exit 1
-          fi
-
-          cd "$deploy_path"
-          if ! env -u POSTGRES_PASSWORD -u JWT_SIGNING_KEY -u SEED_OWNER_PASSWORD -u TIME_CLOCK_BOOTSTRAP_KEY \
-            docker compose --env-file "$deploy_path/.env" --project-name "$compose_project_name" config --environment 2>/dev/null | awk -F= '
-            /^[^=]+=/{ key=$1; value=substr($0, index($0, "=") + 1); values[key]=value; seen[key]=1 }
-            END {
-              failed=0
-              if (!seen["POSTGRES_PASSWORD"] || values["POSTGRES_PASSWORD"] ~ /^[[:space:]]*$/ || values["POSTGRES_PASSWORD"] == "change-me-in-development") { print "Invalid production value: POSTGRES_PASSWORD"; failed=1 }
-              if (!seen["JWT_SIGNING_KEY"] || values["JWT_SIGNING_KEY"] ~ /^[[:space:]]*$/ || length(values["JWT_SIGNING_KEY"]) < 32 || values["JWT_SIGNING_KEY"] == "replace-with-at-least-32-random-characters") { print "Invalid production value: JWT_SIGNING_KEY (must be at least 32 characters)"; failed=1 }
-              if (!seen["SEED_OWNER_PASSWORD"] || values["SEED_OWNER_PASSWORD"] ~ /^[[:space:]]*$/ || values["SEED_OWNER_PASSWORD"] == "change-me-owner-password") { print "Invalid production value: SEED_OWNER_PASSWORD"; failed=1 }
-              if (!seen["TIME_CLOCK_BOOTSTRAP_KEY"] || values["TIME_CLOCK_BOOTSTRAP_KEY"] ~ /^[[:space:]]*$/ || values["TIME_CLOCK_BOOTSTRAP_KEY"] == "change-me-timeclock-bootstrap-key") { print "Invalid production value: TIME_CLOCK_BOOTSTRAP_KEY"; failed=1 }
-              exit failed
+            "test -d '$DEPLOY_PATH' && command -v docker >/dev/null && docker compose version >/dev/null && command -v curl >/dev/null" || {
+              echo "ERROR: Remote deployment directory, Docker Compose, or curl prerequisite is missing. No files were transferred."
+              exit 1
             }
-          '; then
-            echo "ERROR: Required production values are missing, use development placeholders, or fail Compose configuration. Values were checked only on the server and were not returned to Actions. No files were transferred."
-            exit 1
-          fi
-          REMOTE_PREFLIGHT
 
       - name: Sync application source (preserve remote .env)
         shell: bash
