@@ -4,7 +4,7 @@ GitHub Actions deploys on every push to `master`. A manual `workflow_dispatch` r
 
 ## GitHub configuration
 
-Create a GitHub Environment named `production` and configure every item below. The workflow validates all values before rsync; empty values and listed development placeholders fail closed. Runtime values come directly from this Environment. The workflow does not read, upload, create, or require a server-side `.env` or temporary environment file.
+Create a GitHub Environment named `production` and configure the required items below. The workflow validates required values before rsync; empty values and listed development placeholders fail closed. `MOBILE_APP_LATEST_VERSION` is optional. Runtime values come directly from this Environment. The workflow does not check for a server-side `.env` file or validate its contents, and does not read, upload, create, or require one or a temporary environment file.
 
 ### Environment variables (non-secret)
 
@@ -22,7 +22,7 @@ Create a GitHub Environment named `production` and configure every item below. T
 | `JWT_AUDIENCE` | JWT audience from the existing production container configuration |
 | `FIRMWARE_STORAGE_PATH` | API container firmware storage path |
 | `DATA_PROTECTION_KEY_RING_PATH` | API container data protection key-ring path |
-| `MOBILE_APP_LATEST_VERSION` | Latest mobile app version advertised by the API |
+| `MOBILE_APP_LATEST_VERSION` | Optional latest mobile app version advertised by the API; when unset or empty, Compose uses `0.1.0` |
 | `MOBILE_APP_UPDATE_URL` | Mobile app update URL |
 | `SEED_OWNER_EMAIL` | Owner email from the existing production container configuration; any non-empty value is accepted |
 | `CORS_ORIGIN_0` | Allowed web application origin |
@@ -47,7 +47,7 @@ Create a GitHub Environment named `production` and configure every item below. T
 
 The workflow embeds the verified ED25519 host public key for `[kleverweb.de]:22022` and enforces `StrictHostKeyChecking=yes`; it does not run `ssh-keyscan`, accept unknown keys, or use an `SSH_KNOWN_HOSTS` secret. SSH secrets are scoped only to the setup step; the private-key file is removed after loading it into OpenSSH's agent, and the agent is stopped at job end. A missing or incorrect passphrase for an encrypted key fails with a generic key-loading error; secret values are not logged or written to `GITHUB_ENV`. If the server's host key changes, verify the replacement through a trusted channel and review the pinned key before deployment.
 
-Application configuration is scoped only to the validation and deploy steps. The deploy step serializes it in process memory, encodes it, and sends it to the remote Compose shell over SSH standard input. Values are not placed in command-line arguments, logs, Actions outputs, persistent files, or `GITHUB_ENV`. The Compose process receives `ASPNETCORE_ENVIRONMENT=Production`. Configure both AI API key secrets even if an integration is not currently used; all required configured values are checked for emptiness before rsync. Every Compose invocation uses `--env-file /dev/null`, so Compose cannot implicitly load a server-side `.env`; GitHub-provided process environment is the source for configured values. Compose fallback values remain in use only for `API_PORT`, `WEB_PORT`, and `NUXT_PUBLIC_API_BASE` unless those values are explicitly overridden.
+Application configuration is scoped only to the validation and deploy steps. The deploy step serializes it in process memory, encodes it, and sends it to the remote Compose shell over SSH standard input. Values are not placed in command-line arguments, logs, Actions outputs, persistent files, or `GITHUB_ENV`. The Compose process receives `ASPNETCORE_ENVIRONMENT=Production`. Configure both AI API key secrets even if an integration is not currently used; all required configured values are checked for emptiness before rsync. `MOBILE_APP_LATEST_VERSION` is passed through when configured; if unset or empty, `docker-compose.yml` uses the `0.1.0` fallback. Every Compose invocation uses `--env-file /dev/null`, so Compose cannot implicitly load a server-side `.env`; GitHub-provided process environment is the source for configured values. Compose fallback values remain in use for `MOBILE_APP_LATEST_VERSION`, `API_PORT`, `WEB_PORT`, and `NUXT_PUBLIC_API_BASE` unless those values are explicitly overridden.
 
 ## Mapping existing container settings
 
