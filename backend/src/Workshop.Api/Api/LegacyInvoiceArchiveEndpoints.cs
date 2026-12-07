@@ -54,8 +54,9 @@ public static class LegacyInvoiceArchiveEndpoints
             if (lineReconciliationStatus is not null) query = query.Where(x => x.LineReconciliationStatus == lineReconciliationStatus);
 
             var total = await query.CountAsync(ct);
-            var rows = await ReadRows(query).OrderByDescending(x => x.InvoiceDate).ThenBy(x => x.Id)
-                .Skip((currentPage - 1) * size).Take(size).ToListAsync(ct);
+            var pageQuery = query.OrderByDescending(x => x.InvoiceDate).ThenBy(x => x.Id)
+                .Skip((currentPage - 1) * size).Take(size);
+            var rows = await ReadRows(pageQuery).ToListAsync(ct);
             var sourceStatusOptions = await db.LegacyInvoiceArchives.AsNoTracking().Where(x => x.TenantId == tenantId)
                 .Select(x => x.SourceStatus).Distinct().OrderBy(x => x).ToArrayAsync(ct);
             var sourceDocumentTypeOptions = await db.LegacyInvoiceArchives.AsNoTracking().Where(x => x.TenantId == tenantId)
