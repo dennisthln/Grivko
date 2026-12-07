@@ -10,11 +10,12 @@ public static class LegacyInvoiceArchiveEndpoints
 {
     private static readonly string[] PdfStatuses = ["matched_single_content", "matched_duplicate_content", "multiple_distinct_contents", "no_filename_match"];
     private static readonly string[] LineStatuses = ["matched", "mismatch", "no_numeric_positions"];
+    private static readonly string[] SourceDocumentTypes = ["INVOICE", "INVOICE_REMINDER", "INVOICE_CANCELLATION"];
 
     public static void MapLegacyInvoiceArchiveEndpoints(this WebApplication app)
     {
         var api = app.MapGroup("/api/v1/legacy-invoices").RequireAuthorization().WithTags("Legacy invoice archive");
-        api.MapGet("", async (ITenantContext tenantContext, WorkshopDbContext db, string? search, string? sourceStatus,
+        api.MapGet("", async (ITenantContext tenantContext, WorkshopDbContext db, string? search, string? sourceStatus, string? sourceDocumentType,
             DateOnly? dateFrom, DateOnly? dateTo, string? pdfMatchStatus, string? lineReconciliationStatus,
             int? page, int? pageSize, CancellationToken ct) =>
         {
@@ -25,6 +26,7 @@ public static class LegacyInvoiceArchiveEndpoints
             var size = pageSize ?? 50;
             if (currentPage is < 1 or > 100000 || size is < 1 or > 100
                 || dateFrom > dateTo
+                || sourceDocumentType is not null && !SourceDocumentTypes.Contains(sourceDocumentType, StringComparer.Ordinal)
                 || pdfMatchStatus is not null && !PdfStatuses.Contains(pdfMatchStatus, StringComparer.Ordinal)
                 || lineReconciliationStatus is not null && !LineStatuses.Contains(lineReconciliationStatus, StringComparer.Ordinal)
                 || (search?.Trim().Length ?? 0) > 255)
@@ -45,6 +47,7 @@ public static class LegacyInvoiceArchiveEndpoints
                       )").AsNoTracking();
             }
             if (!string.IsNullOrWhiteSpace(sourceStatus)) query = query.Where(x => x.SourceStatus == sourceStatus);
+            if (sourceDocumentType is not null) query = query.Where(x => x.SourceDocumentType == sourceDocumentType);
             if (dateFrom is DateOnly from) query = query.Where(x => x.InvoiceDate >= from.ToDateTime(TimeOnly.MinValue));
             if (dateTo is DateOnly to) query = query.Where(x => x.InvoiceDate <= to.ToDateTime(TimeOnly.MaxValue));
             if (pdfMatchStatus is not null) query = query.Where(x => x.PdfMatchStatus == pdfMatchStatus);
@@ -55,10 +58,12 @@ public static class LegacyInvoiceArchiveEndpoints
                 .Skip((currentPage - 1) * size).Take(size).ToListAsync(ct);
             var sourceStatusOptions = await db.LegacyInvoiceArchives.AsNoTracking().Where(x => x.TenantId == tenantId)
                 .Select(x => x.SourceStatus).Distinct().OrderBy(x => x).ToArrayAsync(ct);
-            return Results.Ok(new LegacyInvoiceListResponse(rows.Select(ListItem).ToArray(), total, currentPage, size, sourceStatusOptions));
+            var sourceDocumentTypeOptions = await db.LegacyInvoiceArchives.AsNoTracking().Where(x => x.TenantId == tenantId)
+                .Select(x => x.SourceDocumentType).Distinct().OrderBy(x => x).ToArrayAsync(ct);
+            return Results.Ok(new LegacyInvoiceListResponse(rows.Select(ListItem).ToArray(), total, currentPage, size, sourceStatusOptions, sourceDocumentTypeOptions));
         })
         .WithSummary("Listet Legacy-Rechnungen des aktiven Mandanten.")
-        .WithDescription("Read-only Suche mit literalem, case-insensitivem Prefix; nutzt billing.read. Datumsgrenzen sind inklusiv, Sortierung ist Rechnungsdatum absteigend und ID aufsteigend.")
+        .WithDescription("Read-only Suche mit literalem, case-insensitivem Prefix; nutzt billing.read. sourceDocumentType filtert exakt nach Quelltyp. Datumsgrenzen sind inklusiv, Sortierung ist Rechnungsdatum absteigend und ID aufsteigend.")
         .Produces<LegacyInvoiceListResponse>().Produces(StatusCodes.Status400BadRequest).Produces(StatusCodes.Status401Unauthorized).Produces(StatusCodes.Status403Forbidden);
 
         api.MapGet("/{id:guid}", async (Guid id, ITenantContext tenantContext, WorkshopDbContext db, CancellationToken ct) =>
@@ -107,7 +112,7 @@ public static class LegacyInvoiceArchiveEndpoints
             && m.Roles.Any(r => r.Name == "Owner / Administrator" || r.Permissions.Any(p => p.Code == "billing.read")), ct);
 
     private static IQueryable<LegacyInvoiceArchiveReadRow> ReadRows(IQueryable<LegacyInvoiceArchive> query) => query.Select(row => new LegacyInvoiceArchiveReadRow(
-        row.Id, row.InvoiceNumber, row.InvoiceDate, row.SourceStatus, row.Currency, row.SourceTotalLexical,
+        row.Id, row.InvoiceNumber, row.SourceDocumentType, row.InvoiceDate, row.SourceStatus, row.Currency, row.SourceTotalLexical,
         row.CustomerSnapshotJson, row.InvoiceLinesSnapshotJson, row.SourcePaymentSnapshotJson,
         row.LineReconciliationStatus, row.SourceValidationFlagsJson, row.PdfMatchStatus,
         row.PdfSha256 != null && (row.PdfMatchStatus == "matched_single_content" || row.PdfMatchStatus == "matched_duplicate_content")));
@@ -116,7 +121,7 @@ public static class LegacyInvoiceArchiveEndpoints
     {
         var customer = row.CustomerSnapshotJson.RootElement;
         var payment = row.SourcePaymentSnapshotJson?.RootElement;
-        return new(row.Id, row.InvoiceNumber, row.InvoiceDate, row.SourceStatus, row.Currency, row.SourceTotalLexical,
+        return new(row.Id, row.InvoiceNumber, row.SourceDocumentType, row.InvoiceDate, row.SourceStatus, row.Currency, row.SourceTotalLexical,
             Customer(customer), Payment(payment), row.PdfMatchStatus, row.LineReconciliationStatus,
             row.SourceValidationFlagsJson.RootElement, row.HasPdf);
     }
@@ -124,7 +129,7 @@ public static class LegacyInvoiceArchiveEndpoints
     private static LegacyInvoiceDetailResponse Detail(LegacyInvoiceArchiveReadRow row)
     {
         var item = ListItem(row);
-        return new(item.Id, item.InvoiceNumber, item.InvoiceDate, item.SourceStatus, item.Currency, item.TotalAmountRaw,
+        return new(item.Id, item.InvoiceNumber, item.SourceDocumentType, item.InvoiceDate, item.SourceStatus, item.Currency, item.TotalAmountRaw,
             item.CustomerSnapshot, item.SourcePaymentSnapshot, item.PdfMatchStatus, item.LineReconciliationStatus,
             item.SourceValidationFlags, item.HasPdf, row.InvoiceLinesSnapshotJson.RootElement);
     }
@@ -155,19 +160,19 @@ public static class LegacyInvoiceArchiveEndpoints
         value.TryGetProperty(key, out var property) && property.ValueKind is JsonValueKind.True or JsonValueKind.False ? property.GetBoolean() : null;
 }
 
-public sealed record LegacyInvoiceListResponse(LegacyInvoiceListItem[] Items, int Total, int Page, int PageSize, string[] SourceStatusOptions);
-internal sealed record LegacyInvoiceArchiveReadRow(Guid Id, string? InvoiceNumber, DateTime InvoiceDate, string SourceStatus,
+public sealed record LegacyInvoiceListResponse(LegacyInvoiceListItem[] Items, int Total, int Page, int PageSize, string[] SourceStatusOptions, string[] SourceDocumentTypeOptions);
+internal sealed record LegacyInvoiceArchiveReadRow(Guid Id, string? InvoiceNumber, string SourceDocumentType, DateTime InvoiceDate, string SourceStatus,
     string? Currency, string SourceTotalLexical, JsonDocument CustomerSnapshotJson, JsonDocument InvoiceLinesSnapshotJson,
     JsonDocument? SourcePaymentSnapshotJson, string LineReconciliationStatus, JsonDocument SourceValidationFlagsJson,
     string PdfMatchStatus, bool HasPdf);
-public sealed record LegacyInvoiceListItem(Guid Id, string? InvoiceNumber, DateTime InvoiceDate, string SourceStatus,
+public sealed record LegacyInvoiceListItem(Guid Id, string? InvoiceNumber, string SourceDocumentType, DateTime InvoiceDate, string SourceStatus,
     string? Currency, string TotalAmountRaw, LegacyInvoiceCustomerSnapshot CustomerSnapshot,
     LegacyInvoicePaymentSnapshot? SourcePaymentSnapshot, string PdfMatchStatus, string LineReconciliationStatus,
     JsonElement SourceValidationFlags, bool HasPdf);
 public sealed record LegacyInvoiceCustomerSnapshot(string? Salutation, string? FirstName, string? LastName,
     string? CompanyName, string? Street, string? HouseNumber, string? PostalCode, string? City, string? Country, string? Email);
 public sealed record LegacyInvoicePaymentSnapshot(bool? IsPaid, string? PaymentType, string? PaymentDeadline);
-public sealed record LegacyInvoiceDetailResponse(Guid Id, string? InvoiceNumber, DateTime InvoiceDate, string SourceStatus,
+public sealed record LegacyInvoiceDetailResponse(Guid Id, string? InvoiceNumber, string SourceDocumentType, DateTime InvoiceDate, string SourceStatus,
     string? Currency, string TotalAmountRaw, LegacyInvoiceCustomerSnapshot CustomerSnapshot,
     LegacyInvoicePaymentSnapshot? SourcePaymentSnapshot, string PdfMatchStatus, string LineReconciliationStatus,
     JsonElement SourceValidationFlags, bool HasPdf, JsonElement InvoiceLinesSnapshot);

@@ -5,6 +5,7 @@ CREATE TABLE IF NOT EXISTS legacy_invoice_archive (
   "TenantId" uuid NOT NULL,
   "SourceSystem" varchar(120) NOT NULL,
   "SourceDocumentId" varchar(128) NOT NULL,
+  "SourceDocumentType" varchar(40) NOT NULL,
   "InvoiceNumber" varchar(255),
   "InvoiceDate" timestamp without time zone NOT NULL,
   "SourceStatus" text NOT NULL,
@@ -33,6 +34,9 @@ CREATE TABLE IF NOT EXISTS legacy_invoice_archive (
       AND (NOT ("SourcePaymentSnapshotJson" ? 'PaymentType') OR jsonb_typeof("SourcePaymentSnapshotJson" -> 'PaymentType') IN ('string', 'null'))
       AND (NOT ("SourcePaymentSnapshotJson" ? 'PaymentDeadline') OR jsonb_typeof("SourcePaymentSnapshotJson" -> 'PaymentDeadline') IN ('string', 'null'))
     )
+  ),
+  CONSTRAINT "CK_legacy_invoice_archive_SourceDocumentType" CHECK (
+    "SourceDocumentType" IN ('INVOICE', 'INVOICE_REMINDER', 'INVOICE_CANCELLATION')
   ),
   CONSTRAINT "CK_legacy_invoice_archive_LineReconciliationStatus" CHECK (
     "LineReconciliationStatus" IN ('matched', 'mismatch', 'no_numeric_positions')
@@ -87,6 +91,8 @@ CREATE INDEX IF NOT EXISTS "IX_legacy_invoice_archive_TenantId_InvoiceDate"
   ON legacy_invoice_archive ("TenantId", "InvoiceDate" DESC, "Id");
 CREATE INDEX IF NOT EXISTS "IX_legacy_invoice_archive_TenantId_SourceStatus_InvoiceDate"
   ON legacy_invoice_archive ("TenantId", "SourceStatus", "InvoiceDate" DESC);
+CREATE INDEX IF NOT EXISTS "IX_legacy_invoice_archive_TenantId_SourceDocumentType_InvoiceDate"
+  ON legacy_invoice_archive ("TenantId", "SourceDocumentType", "InvoiceDate" DESC);
 CREATE INDEX IF NOT EXISTS "IX_legacy_invoice_archive_TenantId_InvoiceNumber"
   ON legacy_invoice_archive ("TenantId", "InvoiceNumber");
 -- Prefix-only name/number search; no pg_trgm or other extension is required.

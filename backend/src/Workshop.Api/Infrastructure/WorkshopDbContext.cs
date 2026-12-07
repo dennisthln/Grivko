@@ -156,6 +156,7 @@ public sealed class WorkshopDbContext(DbContextOptions<WorkshopDbContext> option
             e.Property(x => x.Id).HasColumnName("Id"); e.Property(x => x.TenantId).HasColumnName("TenantId");
             e.Property(x => x.SourceSystem).HasColumnName("SourceSystem").HasMaxLength(120).IsRequired();
             e.Property(x => x.SourceDocumentId).HasColumnName("SourceDocumentId").HasMaxLength(128).IsRequired();
+            e.Property(x => x.SourceDocumentType).HasColumnName("SourceDocumentType").HasMaxLength(40).IsRequired();
             e.Property(x => x.InvoiceNumber).HasColumnName("InvoiceNumber").HasMaxLength(255);
             e.Property(x => x.InvoiceDate).HasColumnName("InvoiceDate").HasColumnType("timestamp without time zone").IsRequired();
             e.Property(x => x.SourceStatus).HasColumnName("SourceStatus").HasColumnType("text").IsRequired();

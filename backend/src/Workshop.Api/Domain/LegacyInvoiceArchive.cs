@@ -9,6 +9,7 @@ public sealed class LegacyInvoiceArchive
     public Guid TenantId { get; set; }
     public required string SourceSystem { get; set; }
     public required string SourceDocumentId { get; set; }
+    public required string SourceDocumentType { get; set; }
     public string? InvoiceNumber { get; set; }
     public DateTime InvoiceDate { get; set; }
     public required string SourceStatus { get; set; }

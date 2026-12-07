@@ -20,7 +20,10 @@ VAT percentage, price and total price.
 The exact source allowlist is `INVOICE` (786 rows), `INVOICE_REMINDER` (17),
 and `INVOICE_CANCELLATION` (6), for 809 of 821 source documents. `OFFER` (8)
 and `ORDER` (4) are excluded. These counts come from the `Documents.Type`
-column in the supplied dump. The source statuses contain no identifiable draft
+column in the supplied dump. `SourceDocumentType` stores this exact source value
+as a distinct archive field and is exposed by list/detail APIs and the archive
+type filter; reminders and cancellations are never reclassified as ordinary
+invoices. The source statuses contain no identifiable draft
 or concept markers in those allowlisted classes. Unknown Type values, duplicate
 source IDs, invalid rows, or draft markers stop apply and appear as aggregate
 review blockers. An earlier PDF inventory used filename-number assumptions;
@@ -127,6 +130,16 @@ fields. There is no explicit PDF or invoice-issue-time snapshot field; the
 document date is in `Documents.Date`. Non-personal country-code fields contain
 ISO alpha-2 codes `DE` (803 occurrences) and `NL` (2 occurrences); no currency
 code appears under a currency key.
+
+Both malformed `Documents.MetaData` rows are allowlisted `INVOICE` documents.
+Static inspection confirmed that each has every required header field, a valid
+object-valued `CustomerMetaData`, and 13 linked line rows with no dangling item
+references or missing required item fields. Because `MetaData` is only used to
+derive the optional payment projection, the importer preserves these rows with
+a NULL payment snapshot and the source-validation flag
+`invalid_source_metadata_json_payment_snapshot_unavailable`. This is accepted
+only when exactly two malformed metadata rows are found and both have Type
+`INVOICE`; a different count or type is an apply blocker.
 
 The structural key/type inventory is recursive and reports per-field
 occurrences, never field values:
@@ -253,10 +266,15 @@ draft.
 
 `tools/ninjaoffice_legacy_invoice_import.py` reads the supplied MySQL dump and a
 separately staged local PDF directory. It defaults to a read-only dry run and
-prints only aggregate source counts, PDF counts/bytes, reconciliation totals,
+prints only aggregate source counts by source document type, PDF counts/bytes, reconciliation totals,
 and issue counts. It never prints customer data, source IDs, filenames, hashes,
 or PDF contents. PDF filenames are matched solely by exact `Documents.Id`;
 invoice-number matching, normalization, and fuzzy matching are not performed.
+The source Type is copied to required `SourceDocumentType` and stays distinct
+through list/detail APIs and the archive type filter. The two malformed
+optional metadata values are represented with a NULL payment snapshot and
+validation flag as described above; any changed malformed-row inventory blocks
+apply.
 Only files with the literal `.pdf` extension are considered. Files linked to
 excluded source types are ignored. Missing PDFs remain in scope with
 `no_filename_match`; multiple candidates, invalid/corrupt PDF bytes, duplicate

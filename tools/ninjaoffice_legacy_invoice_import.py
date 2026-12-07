@@ -212,6 +212,7 @@ def load_archive(source_path: Path) -> tuple[list[dict], collections.Counter]:
     if not docs:
         raise ImportErrorSafe("source dump contains no Documents rows")
     issue_counts: collections.Counter = collections.Counter()
+    malformed_metadata_types: collections.Counter = collections.Counter()
     seen_ids: set[str] = set()
     allowed: list[dict] = []
     for doc in docs:
@@ -246,7 +247,13 @@ def load_archive(source_path: Path) -> tuple[list[dict], collections.Counter]:
         try:
             source_id = _required(doc, "Id")
             customer = _json_object(doc.get("CustomerMetaData"))
-            metadata = _json_object(doc.get("MetaData"))
+            try:
+                metadata = _json_object(doc.get("MetaData"))
+                metadata_invalid = False
+            except (ValueError, json.JSONDecodeError):
+                metadata = {}
+                metadata_invalid = True
+                malformed_metadata_types[doc.get("Type") or "<missing>"] += 1
             total_raw = _required(doc, "Total")
             total = _raw_decimal(total_raw)
             invoice_date = _datetime(_required(doc, "Date"))
@@ -271,21 +278,26 @@ def load_archive(source_path: Path) -> tuple[list[dict], collections.Counter]:
             rounded_lines = line_total.quantize(Decimal("0.01"), rounding=ROUND_HALF_UP)
             reconciliation = "no_numeric_positions" if not has_numeric else "matched" if rounded_header == rounded_lines else "mismatch"
             flags = []
+            if metadata_invalid:
+                flags.append("invalid_source_metadata_json_payment_snapshot_unavailable")
             if "cancel" in (doc.get("Status") or "").casefold(): flags.append("generic_cancelled_status")
             if total < 0: flags.append("negative_header_amount")
             if any(_raw_decimal(i["TotalPrice"]) < 0 for r in line_source if (i := item_by_id.get(r.get("ItemId"))) and i.get("TotalPrice") is not None): flags.append("negative_line_amount")
             output.append({
                 "TenantId": TENANT_ID, "SourceSystem": SOURCE_SYSTEM, "SourceDocumentId": source_id,
+                "SourceDocumentType": _required(doc, "Type"),
                 "InvoiceNumber": doc.get("Number"), "InvoiceDate": invoice_date,
                 "SourceStatus": _required(doc, "Status"), "Currency": None,
                 "TotalAmount": total, "SourceTotalLexical": total_raw,
                 "CustomerSnapshotJson": _normalized_customer(customer),
-                "InvoiceLinesSnapshotJson": lines, "SourcePaymentSnapshotJson": _payment_snapshot(metadata),
+                "InvoiceLinesSnapshotJson": lines, "SourcePaymentSnapshotJson": None if metadata_invalid else _payment_snapshot(metadata),
                 "LineReconciliationStatus": reconciliation, "SourceValidationFlagsJson": flags,
                 "PdfBytes": None, "PdfSha256": None, "PdfMatchStatus": "no_filename_match",
             })
         except (ValueError, InvalidOperation, ImportErrorSafe, KeyError, TypeError):
             issue_counts["invalid_source_row"] += 1
+    if malformed_metadata_types and (malformed_metadata_types != {"INVOICE": 2}):
+        issue_counts["unexpected_malformed_metadata_rows"] += sum(malformed_metadata_types.values())
     if issue_counts["duplicate_source_id"] or issue_counts["ambiguous_invoice_classification"] or issue_counts["invalid_source_row"] or issue_counts["invalid_source_id"]:
         return output, issue_counts
     if len(output) != 809:
@@ -352,6 +364,8 @@ def report(records: list[dict], issues: collections.Counter, pdf_bytes: int, mat
     statuses = collections.Counter(r["PdfMatchStatus"] for r in records)
     print("NinjaOffice legacy invoice archive preflight")
     print(f"source records in scope: {len(records)}")
+    print(f"source document types: {dict(sorted(collections.Counter(r['SourceDocumentType'] for r in records).items()))}")
+    print(f"malformed optional metadata snapshots: {sum('invalid_source_metadata_json_payment_snapshot_unavailable' in r['SourceValidationFlagsJson'] for r in records)}")
     print(f"PDF candidates attached: {matched}")
     print(f"PDF records missing: {statuses.get('no_filename_match', 0)}")
     print(f"candidate PDF bytes inspected: {pdf_bytes}")
@@ -368,7 +382,7 @@ def apply_records(records: list[dict], connection_string: str) -> str:
         import psycopg
     except ImportError as exc:
         raise ImportErrorSafe("apply requires the psycopg package installed in the runtime environment") from exc
-    columns = ["TenantId", "SourceSystem", "SourceDocumentId", "InvoiceNumber", "InvoiceDate", "SourceStatus", "Currency", "TotalAmount", "SourceTotalLexical", "CustomerSnapshotJson", "InvoiceLinesSnapshotJson", "SourcePaymentSnapshotJson", "LineReconciliationStatus", "SourceValidationFlagsJson", "PdfBytes", "PdfSha256", "PdfMatchStatus"]
+    columns = ["TenantId", "SourceSystem", "SourceDocumentId", "SourceDocumentType", "InvoiceNumber", "InvoiceDate", "SourceStatus", "Currency", "TotalAmount", "SourceTotalLexical", "CustomerSnapshotJson", "InvoiceLinesSnapshotJson", "SourcePaymentSnapshotJson", "LineReconciliationStatus", "SourceValidationFlagsJson", "PdfBytes", "PdfSha256", "PdfMatchStatus"]
     placeholders = ",".join(["%s"] * len(columns))
     column_sql = ",".join('"' + c + '"' for c in columns)
     select_sql = f'SELECT {column_sql} FROM legacy_invoice_archive WHERE "TenantId"=%s AND "SourceSystem"=%s AND "SourceDocumentId"=%s'
