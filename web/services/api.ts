@@ -1,5 +1,5 @@
 export class ApiError extends Error {
-  constructor(public status: number, public code: string, message: string) { super(message) }
+  constructor(public status: number, public code: string, message: string, public fields?: Record<string, string[]>, public traceId?: string) { super(message) }
 }
 
 let refreshPromise: Promise<'refreshed' | 'expired' | 'unavailable'> | null = null
@@ -44,7 +44,7 @@ export async function apiFetch<T>(path: string, options: Parameters<typeof $fetc
       if (refreshResult === 'unavailable') throw new ApiError(503, 'api_unavailable', 'Die Verbindung zum Server ist momentan nicht verfügbar.')
     }
     const data = error?.data
-    throw new ApiError(error?.statusCode ?? 500, data?.code ?? 'request_failed', data?.detail ?? data?.message ?? 'Die Anfrage konnte nicht verarbeitet werden.')
+    throw new ApiError(error?.statusCode ?? 500, data?.code ?? 'request_failed', data?.detail ?? data?.message ?? 'Die Anfrage konnte nicht verarbeitet werden.', data?.errors && typeof data.errors === 'object' ? data.errors : undefined, data?.traceId)
   }
 }
 
