@@ -1,12 +1,14 @@
-# Legacy invoice archive import proposal
+# Legacy invoice archive import runbook
 
 ## Scope and evidence
 
-This proposal adds a dedicated, read-only `legacy_invoice_archive` entity for
-the confirmed tenant `74fe500e-25af-4127-b80b-4be327c21d3c`. It does not modify
-native invoices, payments, customers, permissions, or existing rows. The SQL
-migration creates schema only; the import is a separate, explicitly reviewed
-operation and is not included in this branch.
+This branch contains the `legacy_invoice_archive` schema migration, EF mapping,
+read-only list/detail/PDF API endpoints, archive UI, and a dry-run-first
+importer for the confirmed tenant `74fe500e-25af-4127-b80b-4be327c21d3c`. The
+implementation does not create or modify native invoices, payments, customers,
+permissions, or existing rows. The importer is present but has not been run;
+the migration has not been applied, and any actual import requires separate
+explicit review and approval.
 
 The local `ninjaofficev2_test.sql` dump was inspected offline and statically.
 Only table definitions and column names/types were emitted during inspection;
@@ -37,26 +39,33 @@ which does not provide PDF bytes. The source has six generically cancelled docum
 3, 2 and 1. Preserve every original status as supplied without mapping it to
 native invoice lifecycle semantics or printing its literal value.
 
-## Proposed schema and read behavior
+## Implemented schema and read behavior
 
 `database/migrations/0033_legacy_invoice_archive.sql` creates a standalone
 table with a restrictive tenant FK, and a unique key on tenant, source system
 and source document ID for idempotent identity. It carries source invoice
-number/date/status, nullable currency, precise total plus its original lexical
+number/date, required `SourceDocumentType` constrained to the exact source
+allowlist, status, nullable currency, precise total plus its original lexical
 token, JSONB customer and line snapshots, a nullable source payment metadata
 snapshot, line reconciliation and source validation markers, nullable PDF
-bytes and SHA-256, and an explicit PDF match status. It has tenant-scoped date,
-status, number and PDF-status indexes,
+bytes and SHA-256, and an explicit PDF match status. The EF mapping includes
+these fields. It has tenant-scoped date, source-type, status, number and
+PDF-status indexes,
 JSONB GIN indexes for containment predicates, and B-tree expression indexes
 for case-insensitive prefix search. There is deliberately no `CustomerId`,
 native invoice FK, or customer creation path.
 
-The intended GET browse/detail/PDF endpoints must authorize with the existing
-`billing.read` permission and derive tenant scope from the server-side
-membership context. The migration adds no permission or role grants. A PDF
-response is available only when bytes and hash exist and the stored hash is
-verified; unresolved records return metadata and their match status without a
-PDF response. This is a storage proposal, not endpoint implementation.
+The GET browse/detail/PDF endpoints are implemented in
+`backend/src/Workshop.Api/Api/LegacyInvoiceArchiveEndpoints.cs` and documented
+in `backend/docs/LEGACY_INVOICE_ARCHIVE_API.md`. They authorize with the
+existing `billing.read` permission and derive tenant scope from the server-side
+membership context; the migration adds no permission or role grants. List and
+detail responses preserve `SourceDocumentType`, and list filtering accepts an
+exact source-type value from the allowlist. PDF responses require present bytes
+and a verified hash; unresolved records return metadata and match status
+without PDF bytes. The archive UI displays and filters by source document type.
+These code paths have not been built or tested, and their runtime behavior has
+not been verified against a database.
 
 `SourcePaymentSnapshotJson` is historical source metadata only. It holds only
 the normalized source fields `IsPaid` (boolean or JSON null), `PaymentType`
@@ -186,7 +195,7 @@ occur. `Documents.Total` has scales 0: 89, 1: 148, 2: 572 (809 total); linked
 linked `document_items.TotalPrice` has 0: 555, 1: 1,566, 2: 1,594, 3: 59,
 14: 23, 15: 45, 16: 17 (3,859 total). The maximum integer part is four digits
 and the maximum coefficient length is 17 digits. Therefore `numeric(18,2)` is
-not lossless: line totals use as many as 16 decimal places. The proposal uses
+not lossless: line totals use as many as 16 decimal places. The migration uses
 `numeric(20,16)` for the typed header total, which covers the observed four
 integer plus sixteen fractional digits, and also retains `SourceTotalLexical`
 as text. Store line numeric tokens as strings inside the JSONB line snapshot
@@ -252,14 +261,15 @@ database; SQL syntax and EF model compatibility remain to be verified in an
 approved isolated migration environment before release.
 
 Open validation before import/release: verify tenant existence through an
-approved environment; validate metadata and snapshot provenance; verify the
-separately supplied PDF source and matching map; confirm source status
-preservation and source ID mapping; measure selected PDF size/WAL implications; confirm
-PostgreSQL and Npgsql/EF type/index mapping; define a correction relation for
-post-commit errors; and implement/verify server-side `billing.read` tenant
-scoping and PDF hash checks. No tests, SQL execution, database connection,
-migration application, data import or file import were performed for this
-draft.
+approved environment; validate metadata and snapshot provenance; stage the
+separately approved PDF source and run the exact-Document.Id preflight; confirm
+source status/type preservation and source ID mapping; measure selected PDF
+size/WAL implications; verify PostgreSQL and Npgsql/EF migration compatibility;
+and exercise the implemented `billing.read` tenant scoping, UI, and PDF hash
+checks in an approved test environment. Define an additive correction relation
+for post-commit errors before any import. No tests, builds, SQL execution,
+database connection, migration application, data import or file import were
+performed for this work.
 
 
 ## Importer operation and safeguards
@@ -282,7 +292,9 @@ source IDs, invalid source rows, and ambiguous Type values are blockers.
 `pypdf` must be available at runtime to validate candidate PDF structure; when
 it is absent, any matching candidate produces a blocker.
 
-After the approved PDF files have been staged locally, the dry run is invoked
+The exact-ID PDF inventory and preflight are pending: they must be run only
+after the PDF folder is separately approved and staged locally. The remote PDF
+folder was not accessed for this implementation. The dry run is then invoked
 as:
 
 ```sh
@@ -303,8 +315,10 @@ python3 tools/ninjaoffice_legacy_invoice_import.py \
 ```
 
 The operator must enter `IMPORT NINJAOFFICE ARCHIVE TO DEMO TENANT` at the
-confirmation prompt. Apply requires `psycopg` in the runtime environment and
-uses one transaction. Each key is `(TenantId, SourceSystem, SourceDocumentId)`.
+confirmation prompt. This typed gate does not replace separate explicit review
+and approval of the concrete import. Apply requires `psycopg` in the runtime
+environment and uses one transaction. Each key is
+`(TenantId, SourceSystem, SourceDocumentId)`.
 An identical existing row is counted as a no-op; any differing field or PDF
 hash aborts and rolls back the full transaction. Rows are never updated or
 deleted. A failed transaction can be retried after resolving its cause; an
