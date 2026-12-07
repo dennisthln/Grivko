@@ -53,7 +53,9 @@ public static class LegacyInvoiceArchiveEndpoints
             var total = await query.CountAsync(ct);
             var rows = await query.OrderByDescending(x => x.InvoiceDate).ThenBy(x => x.Id)
                 .Skip((currentPage - 1) * size).Take(size).ToListAsync(ct);
-            return Results.Ok(new LegacyInvoiceListResponse(rows.Select(ListItem).ToArray(), total, currentPage, size));
+            var sourceStatusOptions = await db.LegacyInvoiceArchives.AsNoTracking().Where(x => x.TenantId == tenantId)
+                .Select(x => x.SourceStatus).Distinct().OrderBy(x => x).ToArrayAsync(ct);
+            return Results.Ok(new LegacyInvoiceListResponse(rows.Select(ListItem).ToArray(), total, currentPage, size, sourceStatusOptions));
         })
         .WithSummary("Listet Legacy-Rechnungen des aktiven Mandanten.")
         .WithDescription("Read-only Suche mit literalem, case-insensitivem Prefix; nutzt billing.read. Datumsgrenzen sind inklusiv, Sortierung ist Rechnungsdatum absteigend und ID aufsteigend.")
@@ -146,7 +148,7 @@ public static class LegacyInvoiceArchiveEndpoints
         value.TryGetProperty(key, out var property) && property.ValueKind is JsonValueKind.True or JsonValueKind.False ? property.GetBoolean() : null;
 }
 
-public sealed record LegacyInvoiceListResponse(LegacyInvoiceListItem[] Items, int Total, int Page, int PageSize);
+public sealed record LegacyInvoiceListResponse(LegacyInvoiceListItem[] Items, int Total, int Page, int PageSize, string[] SourceStatusOptions);
 public sealed record LegacyInvoiceListItem(Guid Id, string? InvoiceNumber, DateTime InvoiceDate, string SourceStatus,
     string? Currency, string TotalAmountRaw, LegacyInvoiceCustomerSnapshot CustomerSnapshot,
     LegacyInvoicePaymentSnapshot? SourcePaymentSnapshot, string PdfMatchStatus, string LineReconciliationStatus,
