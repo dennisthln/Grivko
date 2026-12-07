@@ -144,7 +144,8 @@ public static class LegacyInvoiceArchiveEndpoints
     private static LegacyInvoicePaymentSnapshot? Payment(JsonElement? value)
     {
         if (value is not JsonElement payment || payment.ValueKind != JsonValueKind.Object) return null;
-        return new(GetBoolean(payment, "IsPaid"), GetString(payment, "PaymentType"), GetString(payment, "PaymentDeadline"));
+        return new(GetBoolean(payment, "IsPaid"), GetString(payment, "PaymentType", "paymentType"),
+            GetString(payment, "PaymentDeadline", "paymentDeadline") ?? GetString(payment, "payment_deadline", "payment_deadline"));
     }
 
     private static string? GetString(JsonElement value, string primary, string alternate)
