@@ -197,6 +197,7 @@ app.MapPut("/api/v1/account/password", async (ChangePasswordRequest request, Htt
 }).RequireAuthorization().WithTags("Identity");
 app.MapCoreEndpoints();
 app.MapLetterEndpoints();
+app.MapLegacyInvoiceArchiveEndpoints();
 app.MapDocumentsEndpoints();
 
 static async Task<Workshop.Api.Domain.User?> CurrentUserAsync(HttpContext http, WorkshopDbContext db, CancellationToken ct)
