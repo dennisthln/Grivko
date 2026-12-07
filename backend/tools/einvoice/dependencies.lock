@@ -1,0 +1,6 @@
+# Maven Central artifact pinned and checked by backend/Dockerfile.
+# Coordinate: org.mustangproject:validator:2.26.0:jar:shaded
+# Upstream tag: ZUGFeRD/mustangproject core-2.26.0
+# SHA-256: 23e9a985858e9926bd4d820634d7cf1dad418267fe3fa22df14ce2613c106057
+# Includes generator API ZUGFeRD2PullProvider and validator ZUGFeRDValidator.
+# License: Apache-2.0; see ../mustang/licenses for upstream NOTICE and bundled notices/licenses.

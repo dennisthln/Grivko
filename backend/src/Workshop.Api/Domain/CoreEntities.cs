@@ -15,7 +15,7 @@ public enum WorkOrderLineType { Labor, Part, ExternalService, Material, Other }
 public enum ApprovalStatus { Pending, Approved, Rejected }
 public enum StockMovementType { Receipt, Issue, Adjustment, Return }
 public enum PartReservationStatus { Reserved, Fulfilled, Released, Shortage }
-public enum InvoiceStatus { Draft, Finalized, Cancelled }
+public enum InvoiceStatus { Draft, Finalized, Cancelled, VoidByCorrection }
 public enum PaymentStatus { Unpaid, PartiallyPaid, Paid }
 public enum InvoiceItemType { Labor, Part, ExternalService, Material, Other }
 public enum NotificationType { WorkOrder, Task, Attendance, Invoice, System }
@@ -437,14 +437,20 @@ public sealed class StockMovement : TenantEntity
 
 public sealed class Invoice : TenantEntity
 {
-    public required string InvoiceNumber { get; set; }
+    public string? InvoiceNumber { get; set; }
     public Guid CustomerId { get; set; }
     public Guid? WorkOrderId { get; set; }
     public InvoiceStatus Status { get; set; } = InvoiceStatus.Draft;
     public PaymentStatus PaymentStatus { get; set; } = PaymentStatus.Unpaid;
+    public string? Kind { get; set; }
     public DateOnly IssueDate { get; set; }
     public DateOnly DueDate { get; set; }
+    public DateOnly? ServiceDate { get; set; }
+    public DateOnly? ServicePeriodStart { get; set; }
+    public DateOnly? ServicePeriodEnd { get; set; }
+    public string? Currency { get; set; }
     public DateTimeOffset? FinalizedAt { get; set; }
+    public Guid? FinalizedByUserId { get; set; }
     public decimal NetTotal { get; set; }
     public decimal TaxTotal { get; set; }
     public decimal GrossTotal { get; set; }
@@ -452,10 +458,18 @@ public sealed class Invoice : TenantEntity
     public string? Notes { get; set; }
     public string? SellerSnapshotJson { get; set; }
     public string? RecipientSnapshotJson { get; set; }
+    public string? TaxProfileSnapshotJson { get; set; }
+    public string? TemplateKey { get; set; }
+    public string? TemplateVersion { get; set; }
+    public string? RenderVersion { get; set; }
+    public long RowVersion { get; set; } = 1;
     public Customer? Customer { get; set; }
     public WorkOrder? WorkOrder { get; set; }
     public ICollection<InvoiceItem> Items { get; set; } = [];
     public ICollection<Payment> Payments { get; set; } = [];
+    public ICollection<InvoiceTaxSummary> TaxSummaries { get; set; } = [];
+    public ICollection<InvoiceArtifact> Artifacts { get; set; } = [];
+    public ICollection<PaymentEvent> PaymentEvents { get; set; } = [];
 }
 
 public sealed class InvoiceItem : TenantEntity
@@ -466,7 +480,13 @@ public sealed class InvoiceItem : TenantEntity
     public decimal Quantity { get; set; } = 1;
     public string Unit { get; set; } = "Stk.";
     public decimal UnitPriceNet { get; set; }
-    public decimal TaxRate { get; set; } = 19;
+    public decimal? TaxRate { get; set; }
+    public string? TaxCategory { get; set; }
+    public string? TaxTreatment { get; set; }
+    public string? TaxReason { get; set; }
+    public string? DiscountKind { get; set; }
+    public decimal? DiscountValue { get; set; }
+    public decimal? DiscountAmount { get; set; }
     public decimal NetTotal { get; set; }
     public decimal TaxTotal { get; set; }
     public decimal GrossTotal { get; set; }

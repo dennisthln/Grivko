@@ -46,6 +46,15 @@ public sealed class WorkshopDbContext(DbContextOptions<WorkshopDbContext> option
     public DbSet<Invoice> Invoices => Set<Invoice>();
     public DbSet<InvoiceItem> InvoiceItems => Set<InvoiceItem>();
     public DbSet<Payment> Payments => Set<Payment>();
+    public DbSet<BillingProfile> BillingProfiles => Set<BillingProfile>();
+    public DbSet<InvoiceTaxSummary> InvoiceTaxSummaries => Set<InvoiceTaxSummary>();
+    public DbSet<InvoiceArtifact> InvoiceArtifacts => Set<InvoiceArtifact>();
+    public DbSet<InvoiceRelation> InvoiceRelations => Set<InvoiceRelation>();
+    public DbSet<InvoiceSettlement> InvoiceSettlements => Set<InvoiceSettlement>();
+    public DbSet<PaymentEvent> PaymentEvents => Set<PaymentEvent>();
+    public DbSet<InvoiceAuditEvent> InvoiceAuditEvents => Set<InvoiceAuditEvent>();
+    public DbSet<InvoiceExportEvent> InvoiceExportEvents => Set<InvoiceExportEvent>();
+    public DbSet<BillingIdempotency> BillingIdempotencies => Set<BillingIdempotency>();
     public DbSet<Notification> Notifications => Set<Notification>();
     public DbSet<OperationAssignment> OperationAssignments => Set<OperationAssignment>();
     public DbSet<WorkSession> WorkSessions => Set<WorkSession>();
@@ -96,7 +105,7 @@ public sealed class WorkshopDbContext(DbContextOptions<WorkshopDbContext> option
         {
             e.ToTable("memberships");
             e.HasKey(x => x.Id);
-            e.HasIndex(x => new { x.TenantId, x.UserId }).IsUnique();
+            e.HasAlternateKey(x => new { x.TenantId, x.UserId });
             e.HasOne(x => x.Tenant).WithMany().HasForeignKey(x => x.TenantId).OnDelete(DeleteBehavior.Restrict);
             e.HasOne(x => x.User).WithMany(x => x.Memberships).HasForeignKey(x => x.UserId).OnDelete(DeleteBehavior.Restrict);
         });
@@ -176,7 +185,7 @@ public sealed class WorkshopDbContext(DbContextOptions<WorkshopDbContext> option
         modelBuilder.Entity<TimeClockFirmware>(e => { e.ToTable("time_clock_firmwares"); e.HasKey(x => x.Id); e.HasIndex(x => new { x.TenantId, x.DeviceType, x.HardwareRevision, x.Version }).IsUnique(); e.HasIndex(x => new { x.TenantId, x.DeviceType, x.HardwareRevision, x.IsPublished, x.IsActive }); e.Property(x => x.Version).HasMaxLength(100).IsRequired(); e.Property(x => x.DeviceType).HasMaxLength(100).IsRequired(); e.Property(x => x.HardwareRevision).HasMaxLength(100); e.Property(x => x.FilePath).HasMaxLength(500).IsRequired(); e.Property(x => x.Sha256).HasMaxLength(128).IsRequired(); e.Property(x => x.ReleaseNotes).HasMaxLength(4000); e.Property(x => x.Signature).HasMaxLength(2000); e.Property(x => x.SignatureAlgorithm).HasMaxLength(100); e.Property(x => x.SigningKeyId).HasMaxLength(160); });
         modelBuilder.Entity<Customer>(e =>
         {
-            e.ToTable("customers"); e.HasKey(x => x.Id); e.HasIndex(x => new { x.TenantId, x.CustomerNumber }).IsUnique(); e.HasIndex(x => new { x.TenantId, x.LastName, x.CompanyName });
+            e.ToTable("customers"); e.HasKey(x => x.Id); e.HasAlternateKey(x => new { x.TenantId, x.Id }); e.HasIndex(x => new { x.TenantId, x.CustomerNumber }).IsUnique(); e.HasIndex(x => new { x.TenantId, x.LastName, x.CompanyName });
         });
         modelBuilder.Entity<CustomerContact>(e =>
         {
@@ -197,7 +206,7 @@ public sealed class WorkshopDbContext(DbContextOptions<WorkshopDbContext> option
         });
         modelBuilder.Entity<WorkOrder>(e =>
         {
-            e.ToTable("work_orders"); e.HasKey(x => x.Id); e.HasIndex(x => new { x.TenantId, x.OrderNumber }).IsUnique(); e.HasIndex(x => new { x.TenantId, x.Status, x.ScheduledStart });
+            e.ToTable("work_orders"); e.HasKey(x => x.Id); e.HasAlternateKey(x => new { x.TenantId, x.Id }); e.HasIndex(x => new { x.TenantId, x.OrderNumber }).IsUnique(); e.HasIndex(x => new { x.TenantId, x.Status, x.ScheduledStart });
             e.HasOne(x => x.Location).WithMany().HasForeignKey(x => x.LocationId).OnDelete(DeleteBehavior.Restrict);
             e.HasOne(x => x.Customer).WithMany().HasForeignKey(x => x.CustomerId).OnDelete(DeleteBehavior.Restrict);
             e.HasOne(x => x.Vehicle).WithMany().HasForeignKey(x => x.VehicleId).OnDelete(DeleteBehavior.Restrict);
@@ -210,9 +219,96 @@ public sealed class WorkshopDbContext(DbContextOptions<WorkshopDbContext> option
         modelBuilder.Entity<InventoryStock>(e => { e.ToTable("inventory_stocks"); e.HasKey(x => x.Id); e.HasIndex(x => new { x.TenantId, x.ProductId, x.LocationId }).IsUnique(); e.Property(x => x.Quantity).HasPrecision(12, 3); e.Property(x => x.ReservedQuantity).HasPrecision(12, 3); e.HasOne(x => x.Product).WithMany(x => x.Stocks).HasForeignKey(x => x.ProductId).OnDelete(DeleteBehavior.Cascade); e.HasOne(x => x.Location).WithMany().HasForeignKey(x => x.LocationId).OnDelete(DeleteBehavior.Restrict); });
         modelBuilder.Entity<PartReservation>(e => { e.ToTable("part_reservations"); e.HasKey(x => x.Id); e.HasIndex(x => new { x.TenantId, x.WorkOrderId, x.Status }); e.Property(x => x.Quantity).HasPrecision(12, 3); e.HasOne(x => x.WorkOrder).WithMany().HasForeignKey(x => x.WorkOrderId).OnDelete(DeleteBehavior.Cascade); e.HasOne(x => x.Product).WithMany().HasForeignKey(x => x.ProductId).OnDelete(DeleteBehavior.Restrict); e.HasOne(x => x.Location).WithMany().HasForeignKey(x => x.LocationId).OnDelete(DeleteBehavior.Restrict); e.HasOne(x => x.ShortageTask).WithMany().HasForeignKey(x => x.ShortageTaskId).OnDelete(DeleteBehavior.SetNull); });
         modelBuilder.Entity<StockMovement>(e => { e.ToTable("stock_movements"); e.HasKey(x => x.Id); e.HasIndex(x => new { x.TenantId, x.ProductId, x.CreatedAt }); e.Property(x => x.Quantity).HasPrecision(12, 3); e.Property(x => x.UnitPriceNet).HasPrecision(12, 2); e.HasOne(x => x.Product).WithMany().HasForeignKey(x => x.ProductId).OnDelete(DeleteBehavior.Restrict); e.HasOne(x => x.Location).WithMany().HasForeignKey(x => x.LocationId).OnDelete(DeleteBehavior.Restrict); e.HasOne(x => x.WorkOrder).WithMany().HasForeignKey(x => x.WorkOrderId).OnDelete(DeleteBehavior.SetNull); });
-        modelBuilder.Entity<Invoice>(e => { e.ToTable("invoices"); e.HasKey(x => x.Id); e.HasIndex(x => new { x.TenantId, x.InvoiceNumber }).IsUnique(); e.HasIndex(x => new { x.TenantId, x.CustomerId, x.IssueDate }); e.Property(x => x.NetTotal).HasPrecision(12, 2); e.Property(x => x.TaxTotal).HasPrecision(12, 2); e.Property(x => x.GrossTotal).HasPrecision(12, 2); e.Property(x => x.PaidTotal).HasPrecision(12, 2); e.Property(x => x.SellerSnapshotJson).HasColumnType("jsonb"); e.Property(x => x.RecipientSnapshotJson).HasColumnType("jsonb"); e.HasOne(x => x.Customer).WithMany().HasForeignKey(x => x.CustomerId).OnDelete(DeleteBehavior.Restrict); e.HasOne(x => x.WorkOrder).WithMany().HasForeignKey(x => x.WorkOrderId).OnDelete(DeleteBehavior.SetNull); });
-        modelBuilder.Entity<InvoiceItem>(e => { e.ToTable("invoice_items"); e.HasKey(x => x.Id); e.Property(x => x.Quantity).HasPrecision(12, 3); e.Property(x => x.UnitPriceNet).HasPrecision(12, 2); e.Property(x => x.TaxRate).HasPrecision(5, 2); e.Property(x => x.NetTotal).HasPrecision(12, 2); e.Property(x => x.TaxTotal).HasPrecision(12, 2); e.Property(x => x.GrossTotal).HasPrecision(12, 2); e.HasOne(x => x.Invoice).WithMany(x => x.Items).HasForeignKey(x => x.InvoiceId).OnDelete(DeleteBehavior.Cascade); });
+        modelBuilder.Entity<Invoice>(e =>
+        {
+            e.ToTable("invoices"); e.HasKey(x => x.Id); e.HasAlternateKey(x => new { x.TenantId, x.Id });
+            e.HasIndex(x => new { x.TenantId, x.InvoiceNumber }).IsUnique(); e.HasIndex(x => new { x.TenantId, x.CustomerId, x.IssueDate });
+            e.Property(x => x.InvoiceNumber).HasMaxLength(80).IsRequired(false); e.Property(x => x.Kind).HasMaxLength(24);
+            e.Property(x => x.Currency).HasMaxLength(3); e.Property(x => x.TemplateKey).HasMaxLength(24);
+            e.Property(x => x.TemplateVersion).HasMaxLength(80); e.Property(x => x.RenderVersion).HasMaxLength(80);
+            e.Property(x => x.NetTotal).HasPrecision(12, 2); e.Property(x => x.TaxTotal).HasPrecision(12, 2); e.Property(x => x.GrossTotal).HasPrecision(12, 2); e.Property(x => x.PaidTotal).HasPrecision(12, 2);
+            e.Property(x => x.SellerSnapshotJson).HasColumnType("jsonb"); e.Property(x => x.RecipientSnapshotJson).HasColumnType("jsonb"); e.Property(x => x.TaxProfileSnapshotJson).HasColumnType("jsonb");
+            e.Property(x => x.RowVersion).HasDefaultValue(1L).IsConcurrencyToken();
+            e.HasOne(x => x.Customer).WithMany().HasForeignKey(x => new { x.TenantId, x.CustomerId }).HasPrincipalKey(x => new { x.TenantId, x.Id }).OnDelete(DeleteBehavior.Restrict);
+            e.HasOne(x => x.WorkOrder).WithMany().HasForeignKey(x => new { x.TenantId, x.WorkOrderId }).HasPrincipalKey(x => new { x.TenantId, x.Id }).OnDelete(DeleteBehavior.SetNull);
+            e.HasOne<Membership>().WithMany().HasForeignKey(x => new { x.TenantId, x.FinalizedByUserId }).HasPrincipalKey(x => new { x.TenantId, x.UserId }).OnDelete(DeleteBehavior.Restrict);
+        });
+        modelBuilder.Entity<InvoiceItem>(e =>
+        {
+            e.ToTable("invoice_items"); e.HasKey(x => x.Id); e.HasAlternateKey(x => new { x.TenantId, x.InvoiceId, x.Id });
+            e.Property(x => x.Quantity).HasPrecision(12, 3); e.Property(x => x.UnitPriceNet).HasPrecision(12, 2); e.Property(x => x.TaxRate).HasPrecision(5, 2);
+            e.Property(x => x.TaxCategory).HasMaxLength(32); e.Property(x => x.TaxTreatment).HasMaxLength(32); e.Property(x => x.TaxReason).HasMaxLength(500);
+            e.Property(x => x.DiscountKind).HasMaxLength(16); e.Property(x => x.DiscountValue).HasPrecision(12, 2); e.Property(x => x.DiscountAmount).HasPrecision(12, 2);
+            e.Property(x => x.NetTotal).HasPrecision(12, 2); e.Property(x => x.TaxTotal).HasPrecision(12, 2); e.Property(x => x.GrossTotal).HasPrecision(12, 2);
+            e.HasOne(x => x.Invoice).WithMany(x => x.Items).HasForeignKey(x => new { x.TenantId, x.InvoiceId }).HasPrincipalKey(x => new { x.TenantId, x.Id }).OnDelete(DeleteBehavior.Cascade);
+        });
         modelBuilder.Entity<Payment>(e => { e.ToTable("payments"); e.HasKey(x => x.Id); e.HasIndex(x => new { x.TenantId, x.InvoiceId, x.PaidOn }); e.Property(x => x.Amount).HasPrecision(12, 2); e.HasOne(x => x.Invoice).WithMany(x => x.Payments).HasForeignKey(x => x.InvoiceId).OnDelete(DeleteBehavior.Restrict); });
+
+        modelBuilder.Entity<BillingProfile>(e =>
+        {
+            e.ToTable("billing_profiles"); e.HasKey(x => x.Id); e.HasIndex(x => x.TenantId).IsUnique();
+            e.Property(x => x.SellerLegalName).HasMaxLength(240).IsRequired(); e.Property(x => x.Street).HasMaxLength(240).IsRequired();
+            e.Property(x => x.PostalCode).HasMaxLength(24).IsRequired(); e.Property(x => x.City).HasMaxLength(160).IsRequired(); e.Property(x => x.CountryCode).HasMaxLength(2).IsRequired();
+            e.Property(x => x.TaxNumber).HasMaxLength(80); e.Property(x => x.VatId).HasMaxLength(40); e.Property(x => x.TaxRegime).HasMaxLength(32).IsRequired();
+            e.Property(x => x.TaxPolicyVersion).HasMaxLength(80).IsRequired(); e.Property(x => x.SmallBusinessWording).HasMaxLength(1000);
+            e.HasOne<Tenant>().WithMany().HasForeignKey(x => x.TenantId).OnDelete(DeleteBehavior.Restrict);
+        });
+        modelBuilder.Entity<InvoiceTaxSummary>(e =>
+        {
+            e.ToTable("invoice_tax_summaries"); e.HasKey(x => x.Id); e.HasIndex(x => new { x.TenantId, x.InvoiceId, x.TaxCategory, x.TaxRate, x.TaxReason }).IsUnique();
+            e.Property(x => x.TaxCategory).HasMaxLength(32).IsRequired(); e.Property(x => x.TaxRate).HasPrecision(5, 2); e.Property(x => x.TaxReason).HasMaxLength(500);
+            e.Property(x => x.TaxableBasis).HasPrecision(12, 2); e.Property(x => x.DiscountAmount).HasPrecision(12, 2); e.Property(x => x.TaxAmount).HasPrecision(12, 2); e.Property(x => x.GrossAmount).HasPrecision(12, 2);
+            e.HasOne(x => x.Invoice).WithMany(x => x.TaxSummaries).HasForeignKey(x => new { x.TenantId, x.InvoiceId }).HasPrincipalKey(x => new { x.TenantId, x.Id }).OnDelete(DeleteBehavior.Restrict);
+        });
+        modelBuilder.Entity<InvoiceArtifact>(e =>
+        {
+            e.ToTable("invoice_artifacts"); e.HasKey(x => x.Id); e.HasIndex(x => new { x.TenantId, x.InvoiceId, x.Format }).IsUnique();
+            e.Property(x => x.Format).HasMaxLength(32).IsRequired(); e.Property(x => x.ArtifactBytes).HasColumnType("bytea").IsRequired(); e.Property(x => x.Sha256).HasMaxLength(64).IsRequired();
+            e.Property(x => x.MimeType).HasMaxLength(120).IsRequired(); e.Property(x => x.GeneratorVersion).HasMaxLength(80).IsRequired(); e.Property(x => x.TemplateVersion).HasMaxLength(80);
+            e.Property(x => x.ValidationStatus).HasMaxLength(24); e.Property(x => x.ValidatorVersion).HasMaxLength(80); e.Property(x => x.RulesetVersion).HasMaxLength(120);
+            e.HasOne(x => x.Invoice).WithMany(x => x.Artifacts).HasForeignKey(x => new { x.TenantId, x.InvoiceId }).HasPrincipalKey(x => new { x.TenantId, x.Id }).OnDelete(DeleteBehavior.Restrict);
+        });
+        modelBuilder.Entity<InvoiceRelation>(e =>
+        {
+            e.ToTable("invoice_relations"); e.HasKey(x => x.Id); e.HasIndex(x => new { x.TenantId, x.SourceInvoiceId, x.TargetInvoiceId, x.RelationType }).IsUnique(); e.HasIndex(x => new { x.TenantId, x.TargetInvoiceId, x.RelationType });
+            e.Property(x => x.RelationType).HasMaxLength(24).IsRequired(); e.Property(x => x.Reason).HasMaxLength(1000);
+            e.HasOne<Invoice>().WithMany().HasForeignKey(x => new { x.TenantId, x.SourceInvoiceId }).HasPrincipalKey(x => new { x.TenantId, x.Id }).OnDelete(DeleteBehavior.Restrict);
+            e.HasOne<Invoice>().WithMany().HasForeignKey(x => new { x.TenantId, x.TargetInvoiceId }).HasPrincipalKey(x => new { x.TenantId, x.Id }).OnDelete(DeleteBehavior.Restrict);
+        });
+        modelBuilder.Entity<InvoiceSettlement>(e =>
+        {
+            e.ToTable("invoice_settlements"); e.HasKey(x => x.Id); e.HasIndex(x => new { x.TenantId, x.FinalInvoiceId, x.AdvanceInvoiceId, x.TaxCategory, x.TaxRate, x.TaxReason }).IsUnique(); e.HasIndex(x => new { x.TenantId, x.AdvanceInvoiceId });
+            e.Property(x => x.TaxCategory).HasMaxLength(32).IsRequired(); e.Property(x => x.TaxRate).HasPrecision(5, 2); e.Property(x => x.TaxReason).HasMaxLength(500); e.Property(x => x.AllocatedAmount).HasPrecision(12, 2); e.Property(x => x.AllocatedTaxAmount).HasPrecision(12, 2);
+            e.HasOne<Invoice>().WithMany().HasForeignKey(x => new { x.TenantId, x.FinalInvoiceId }).HasPrincipalKey(x => new { x.TenantId, x.Id }).OnDelete(DeleteBehavior.Restrict);
+            e.HasOne<Invoice>().WithMany().HasForeignKey(x => new { x.TenantId, x.AdvanceInvoiceId }).HasPrincipalKey(x => new { x.TenantId, x.Id }).OnDelete(DeleteBehavior.Restrict);
+            e.HasOne<Membership>().WithMany().HasForeignKey(x => new { x.TenantId, x.CreatedByUserId }).HasPrincipalKey(x => new { x.TenantId, x.UserId }).OnDelete(DeleteBehavior.Restrict);
+        });
+        modelBuilder.Entity<PaymentEvent>(e =>
+        {
+            e.ToTable("payment_events"); e.HasKey(x => x.Id); e.HasAlternateKey(x => new { x.TenantId, x.InvoiceId, x.Id });
+            e.HasIndex(x => new { x.TenantId, x.IdempotencyKey }).IsUnique(); e.HasIndex(x => new { x.TenantId, x.ReversesEventId }).IsUnique().HasFilter("\"ReversesEventId\" IS NOT NULL"); e.HasIndex(x => new { x.TenantId, x.InvoiceId, x.ReceivedAt, x.CreatedAt });
+            e.Property(x => x.EventType).HasMaxLength(16).IsRequired(); e.Property(x => x.Amount).HasPrecision(12, 2); e.Property(x => x.Method).HasMaxLength(40).IsRequired();
+            e.Property(x => x.ExternalReference).HasMaxLength(240); e.Property(x => x.Note).HasMaxLength(1000); e.Property(x => x.Reason).HasMaxLength(1000); e.Property(x => x.IdempotencyKey).HasMaxLength(200).IsRequired();
+            e.HasOne(x => x.Invoice).WithMany(x => x.PaymentEvents).HasForeignKey(x => new { x.TenantId, x.InvoiceId }).HasPrincipalKey(x => new { x.TenantId, x.Id }).OnDelete(DeleteBehavior.Restrict);
+            e.HasOne(x => x.ReversesEvent).WithMany().HasForeignKey(x => new { x.TenantId, x.InvoiceId, x.ReversesEventId }).HasPrincipalKey(x => new { x.TenantId, x.InvoiceId, x.Id }).OnDelete(DeleteBehavior.Restrict);
+            e.HasOne<Membership>().WithMany().HasForeignKey(x => new { x.TenantId, x.ActorUserId }).HasPrincipalKey(x => new { x.TenantId, x.UserId }).OnDelete(DeleteBehavior.Restrict);
+        });
+        modelBuilder.Entity<InvoiceAuditEvent>(e =>
+        {
+            e.ToTable("invoice_audit_events"); e.HasKey(x => x.Id); e.HasIndex(x => new { x.TenantId, x.OccurredAt, x.Id }); e.HasIndex(x => new { x.TenantId, x.ResourceType, x.ResourceId, x.OccurredAt });
+            e.Property(x => x.Action).HasMaxLength(80).IsRequired(); e.Property(x => x.ResourceType).HasMaxLength(40).IsRequired(); e.Property(x => x.BeforeHash).HasMaxLength(64); e.Property(x => x.AfterHash).HasMaxLength(64); e.Property(x => x.SafeDiffJson).HasColumnType("jsonb");
+            e.HasOne<Tenant>().WithMany().HasForeignKey(x => x.TenantId).OnDelete(DeleteBehavior.Restrict); e.HasOne<Membership>().WithMany().HasForeignKey(x => new { x.TenantId, x.ActorUserId }).HasPrincipalKey(x => new { x.TenantId, x.UserId }).OnDelete(DeleteBehavior.Restrict);
+        });
+        modelBuilder.Entity<InvoiceExportEvent>(e =>
+        {
+            e.ToTable("invoice_export_events"); e.HasKey(x => x.Id); e.HasIndex(x => new { x.TenantId, x.OccurredAt, x.Id }); e.Property(x => x.Format).HasMaxLength(16).IsRequired(); e.Property(x => x.ContentSha256).HasMaxLength(64).IsRequired();
+            e.HasOne<Tenant>().WithMany().HasForeignKey(x => x.TenantId).OnDelete(DeleteBehavior.Restrict); e.HasOne<Membership>().WithMany().HasForeignKey(x => new { x.TenantId, x.ActorUserId }).HasPrincipalKey(x => new { x.TenantId, x.UserId }).OnDelete(DeleteBehavior.Restrict);
+        });
+        modelBuilder.Entity<BillingIdempotency>(e =>
+        {
+            e.ToTable("billing_idempotency"); e.HasKey(x => x.Id); e.HasIndex(x => new { x.TenantId, x.PrincipalId, x.Operation, x.IdempotencyKey }).IsUnique(); e.Property(x => x.Operation).HasMaxLength(120).IsRequired(); e.Property(x => x.IdempotencyKey).HasMaxLength(200).IsRequired(); e.Property(x => x.RequestSha256).HasMaxLength(64).IsRequired(); e.Property(x => x.ResponseJson).HasColumnType("jsonb").IsRequired();
+            e.HasOne<Tenant>().WithMany().HasForeignKey(x => x.TenantId).OnDelete(DeleteBehavior.Restrict);
+        });
         modelBuilder.Entity<Notification>(e => { e.ToTable("notifications"); e.HasKey(x => x.Id); e.HasIndex(x => new { x.TenantId, x.UserId, x.ReadAt, x.CreatedAt }); e.Property(x => x.Title).HasMaxLength(200).IsRequired(); e.Property(x => x.Message).HasMaxLength(2000).IsRequired(); e.Property(x => x.Link).HasMaxLength(500); });
         modelBuilder.Entity<WorkOrderApproval>(e => { e.ToTable("work_order_approvals"); e.HasKey(x => x.Id); e.HasIndex(x => new { x.TenantId, x.WorkOrderId, x.Status }); e.HasIndex(x => x.PublicToken).IsUnique(); e.HasOne(x => x.WorkOrder).WithMany(x => x.Approvals).HasForeignKey(x => x.WorkOrderId).OnDelete(DeleteBehavior.Cascade); });
         modelBuilder.Entity<WorkOrderActivity>(e => { e.ToTable("work_order_activities"); e.HasKey(x => x.Id); e.HasIndex(x => new { x.TenantId, x.WorkOrderId, x.CreatedAt }); e.HasOne(x => x.WorkOrder).WithMany(x => x.Activities).HasForeignKey(x => x.WorkOrderId).OnDelete(DeleteBehavior.Cascade); });
