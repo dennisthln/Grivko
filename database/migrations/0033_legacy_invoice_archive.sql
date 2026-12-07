@@ -9,9 +9,12 @@ CREATE TABLE IF NOT EXISTS legacy_invoice_archive (
   "InvoiceDate" date NOT NULL,
   "SourceStatus" varchar(120) NOT NULL,
   "Currency" char(3),
-  "TotalAmount" numeric(18,2) NOT NULL,
+  "TotalAmount" numeric(20,16) NOT NULL,
+  "SourceTotalLexical" text NOT NULL,
   "CustomerSnapshotJson" jsonb NOT NULL,
   "InvoiceLinesSnapshotJson" jsonb NOT NULL,
+  "LineReconciliationStatus" varchar(24) NOT NULL,
+  "SourceValidationFlagsJson" jsonb NOT NULL DEFAULT '[]'::jsonb,
   "PdfBytes" bytea,
   "PdfSha256" varchar(64),
   "PdfMatchStatus" varchar(40) NOT NULL,
@@ -19,6 +22,10 @@ CREATE TABLE IF NOT EXISTS legacy_invoice_archive (
   CONSTRAINT "CK_legacy_invoice_archive_JsonShapes" CHECK (
     jsonb_typeof("CustomerSnapshotJson") = 'object'
     AND jsonb_typeof("InvoiceLinesSnapshotJson") = 'array'
+    AND jsonb_typeof("SourceValidationFlagsJson") = 'array'
+  ),
+  CONSTRAINT "CK_legacy_invoice_archive_LineReconciliationStatus" CHECK (
+    "LineReconciliationStatus" IN ('matched', 'mismatch', 'no_numeric_positions')
   ),
   CONSTRAINT "CK_legacy_invoice_archive_PdfMatch" CHECK (
     ("PdfMatchStatus" IN ('matched_single_content', 'matched_duplicate_content')

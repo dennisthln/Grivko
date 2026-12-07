@@ -17,28 +17,34 @@ total, customer reference and customer metadata; customer name/contact fields;
 and line position/type/content/item reference plus item name, quantity, unit,
 VAT percentage, price and total price.
 
-The confirmed reconciliation scope is 809 invoice-like documents: 608 with
-exactly one distinct PDF content (330 with one physical candidate and 278 with
-multiple byte-identical physical candidates), 178 with multiple distinct PDF
-contents, and 23 without a filename match. The 278 duplicate physical copies
-collapse to one stored content per source document. The other 201 documents
-have no selected PDF and must retain explicit unresolved statuses. Eighteen
-distinct PDFs without an invoice association are excluded (three belong to
-duplicate-content groups; fifteen are unique contents). The dump reports six
-generic cancelled statuses and 803 values in five currently unclassified
-categories (counts 772, 25, 3, 2 and 1); retain the original status string
-without mapping it to native invoice lifecycle semantics.
+The confirmed scope is 809 invoice-like documents out of 821 source documents;
+the other 12 are excluded. A separate PDF matching inventory reports 608
+documents with one distinct PDF content (330 with one physical candidate and
+278 with multiple byte-identical candidates), 178 with multiple distinct
+contents, and 23 without a filename match. Thus 201 records have no selected
+PDF and need unresolved match statuses. The 278 identical copies collapse to
+one content per source document. Eighteen distinct PDFs without an invoice
+association are excluded (three in duplicate-content groups and fifteen
+single-content PDFs). The SQL dump contains no PDF byte/content column or PDF
+file table, so its contents alone cannot supply those 608 PDFs; a separately
+approved file source is required. It does contain `PdfRenderTokens` with an
+opaque `MetaData` field, which is outside the four-field JSON audit below and
+does not provide PDF bytes. The source has six generically
+cancelled documents and five unclassified status classes with counts 772, 25,
+3, 2 and 1. Preserve every original status as supplied without mapping it to
+native invoice lifecycle semantics or printing its literal value.
 
 ## Proposed schema and read behavior
 
 `database/migrations/0033_legacy_invoice_archive.sql` creates a standalone
 table with a restrictive tenant FK, and a unique key on tenant, source system
 and source document ID for idempotent identity. It carries source invoice
-number/date/status, currency and total, JSONB customer and line snapshots,
-nullable PDF bytes and SHA-256, and an explicit PDF match status. It has
-tenant-scoped date, status, number and PDF-status indexes plus JSONB GIN
-indexes for snapshot search. There is deliberately no `CustomerId`, native
-invoice FK, or customer creation path.
+number/date/status, nullable currency, precise total plus its original lexical
+token, JSONB customer and line snapshots, line reconciliation and source
+validation markers, nullable PDF bytes and SHA-256, and an explicit PDF match
+status. It has tenant-scoped date, status, number and PDF-status indexes plus
+JSONB GIN indexes for snapshot search. There is deliberately no `CustomerId`,
+native invoice FK, or customer creation path.
 
 The intended GET browse/detail/PDF endpoints must authorize with the existing
 `billing.read` permission and derive tenant scope from the server-side
@@ -58,31 +64,90 @@ set respectively `multiple_distinct_contents` or `no_filename_match`.
 
 ## Source mapping and blockers
 
-The proposed JSONB snapshot columns hold structured objects/arrays, but the
-importer must construct them only from the source values after their encoding
-and shape are validated. The source schema itself declares `CustomerMetaData`
-and `MetaData` as opaque `longtext`, not a typed JSON contract; the static
-inspection here did not validate those payloads. Structured customer data can
-be assembled from the present customer columns, but that is not proven to be an
-invoice-time snapshot. Preserve only fields present in the dump and record
-which source fields were used; do not infer missing addresses or other data.
-Map line rows by `DocumentId` and `Position`, validate item references, and
-build line snapshots from the listed row/item columns. Do not copy native
-customer or invoice identifiers into foreign keys.
+Schema definitions identify the exact sources: `Documents.Number` (nullable
+varchar), `Documents.Date` (datetime), `Documents.Status` (longtext), and
+`Documents.Total` (double). The document-level `CustomerMetaData` is the
+customer snapshot source: all 821 values parse as JSON objects with customer
+field keys; it is structurally a document snapshot, though the dump does not
+prove when that snapshot was captured. Do not substitute current `customers`
+rows for it. `document_rows.DocumentId` references `Documents.Id`, and
+`document_rows.ItemId` references `document_items.Id`; line snapshots come
+from `document_rows` position/type/content and `document_items` name/quantity/
+unit/VAT/price/total fields. These relationships have declared FKs in the
+dump. Preserve source line ordering and source lexical numeric tokens. No
+native customer or invoice IDs are stored as archive FKs.
 
-**Import blocker:** there is no explicit currency field in the inspected source
-table definitions. `Currency` is nullable in the schema to allow this draft to
-remain reviewable, but no import may proceed until currency is established
-from an authoritative source or the product owner approves an explicit
-unknown-currency representation. Do not default to EUR based on locale.
+Structural JSON inspection found `Documents.MetaData`: 819 valid objects and
+2 invalid values; `CustomerMetaData`: 821 valid objects; and
+`CustomerObjectMetaData`: 455 valid objects and 366 NULLs. `Settings.Value`
+has 2 valid JSON scalars and 20 invalid values, with no object keys. No JSON
+field name indicates currency, tax/VAT, discount, service date, or PDF content.
+The metadata keys include invoice linkage/layout/payment/notes fields, while
+the customer snapshot keys are name/address/contact/country fields and the
+vehicle snapshot keys are vehicle identity/description/mileage/timestamp
+fields. There is no explicit PDF or invoice-issue-time snapshot field; the
+document date is in `Documents.Date`. Non-personal country-code fields contain
+ISO alpha-2 codes `DE` (803 occurrences) and `NL` (2 occurrences); no currency
+code appears under a currency key.
 
-The source `Total`, `Quantity`, `VatPercentage`, `Price` and `TotalPrice` are
-floating-point (`double`) values. Before import, define a deterministic
-decimal conversion and reconcile line totals to document totals; reject
-non-reconciling documents instead of silently rounding. Confirm date-only
-conversion from source `datetime(6)` and inspect metadata JSON shape using a
-privacy-preserving structural check. Confirm the intended source-system name
-and source-ID normalization before the first insert.
+The structural key/type inventory is recursive and reports per-field
+occurrences, never field values:
+
+| JSON source | Key paths and JSON type frequencies |
+|---|---|
+| `Settings.Value` | No object keys; 2 JSON integers and 20 invalid JSON values. |
+| `Documents.MetaData` | `DocumentLayout`: object 448/null 7; `DocumentLayout.Closing` and `.Introduction`: string 448 each; `Payment`: object 441/null 14; `Payment.IsPaid`: boolean 436; `Payment.PaymentDeadline`: string 441; `Payment.PaymentText`: string 436; `Payment.PaymentType`: string 4/null 1; `Notes`: null 127/string 4; `displayReviewContainer`: boolean 344; `dunningLevel`: string 1; `invoice_id`: string 17; `layout`: object 323; `layout.closing`: string 320/null 3; `layout.introduction`: string 321/null 2; `notes`: null 5/string 7; `paymentDeadline`: string 153; `paymentType`: string 337; `payment_deadline`: string 15; `reminder_level`: number 15; `cancellation_document_id`: string 2. |
+| `Documents.CustomerMetaData` | Pascal-case variant (455 objects): `City`, `Country`, `FirstName`, `HouseNumber`, `LastName`, `Postcode`, `Salutation`, `Street` are strings 455 each; `CompanyName` is null 438/string 17. Lower-case variant (366 objects): `city`, `firstName`, `houseNumber`, `lastName`, `number`, `postcode`, `salutation`, `street` are strings 366 each; `country` is string 350; `company` is null 347/string 19; `email` is null 266/string 100. |
+| `Documents.CustomerObjectMetaData` | Pascal-case keys: `Brand`, `CreatedAt`, `Fin`, `Id`, `LicensePlate`, `Model`, `UpdatedAt` are strings 229 each; `Customer` is null 229; `CustomerId` string 229; `Documents` array 229; `FirstRegistration` and `NextTechnicalInspection` null 229 each; `LastMileage` null 207; `Mileage` number 121/string 108. Lower-case keys: `brand`, `fin`, `model` are strings 226 each; `licensePlate` string 225; `mileage` string 224/null 2. |
+
+`MetaData` also has nullable layout/payment fields as detailed above; the key
+inventory has no `Currency`, tax/VAT, discount, service-date, PDF, or explicit
+invoice-issue/snapshot-time key. The date field is the typed source column
+`Documents.Date`, outside these JSON objects.
+
+The source has no currency field or currency key. Store `Currency` as NULL to
+mean unknown and never infer EUR from locale or tenant settings. None of the
+four audited JSON fields contains a PDF key or invoice-issue-time snapshot;
+the opaque render-token metadata is not evidence of archived PDF content. The
+separate 608-content inventory is not enough to import PDF bytes without the
+approved file source and per-document mapping.
+
+### Numeric precision and reconciliation
+
+The scale distribution below was measured from the lexical numeric tokens in
+the dump. It counts fractional decimal places only; exponent notation did not
+occur. `Documents.Total` has scales 0: 89, 1: 148, 2: 572 (809 total); linked
+`document_items.Price` has 0: 408, 1: 2161, 2: 1289, 3: 1 (3,859 total); and
+linked `document_items.TotalPrice` has 0: 555, 1: 1,566, 2: 1,594, 3: 59,
+14: 23, 15: 45, 16: 17 (3,859 total). The maximum integer part is four digits
+and the maximum coefficient length is 17 digits. Therefore `numeric(18,2)` is
+not lossless: line totals use as many as 16 decimal places. The proposal uses
+`numeric(20,16)` for the typed header total, which covers the observed four
+integer plus sixteen fractional digits, and also retains `SourceTotalLexical`
+as text. Store line numeric tokens as strings inside the JSONB line snapshot
+to preserve their original lexical form; do not round or alter archived
+header/line values. Rounding is used only to calculate a separate reconciliation
+marker: round each line total and header total to cents using ROUND_HALF_UP,
+then compare the rounded line sum with the rounded header.
+
+That deterministic comparison gives 774 `matched`, 16 `mismatch`, and 19
+`no_numeric_positions`. The mismatch class overlaps neither the six generic
+cancelled documents nor the six documents with negative header totals. The
+no-numeric-position class overlaps no cancelled documents and includes two
+negative header totals. No missing or invalid document totals or linked item
+numeric fields were observed. Six header totals are negative; among linked
+items, eight `TotalPrice` and eight `Price` values are negative, while
+`Quantity` and `VatPercentage` have no negative values. Header negatives and
+negative line values remain signed and unchanged; preserve generic cancelled
+status exactly as sourced.
+Set `LineReconciliationStatus` to one of the three class names above and use
+`SourceValidationFlagsJson` for independent flags such as generic cancelled
+status, negative header/line amount, or source anomaly. These are annotations,
+not corrections.
+
+Confirm date-only conversion from source `datetime(6)` and source-system name
+and ID normalization before import. Keep invalid metadata as source-validation
+flags rather than inventing fields or repairing source values.
 
 ## Transaction, volume and recovery
 
@@ -94,7 +159,7 @@ timeouts with the operations owner. `bytea` stores PDF contents in PostgreSQL;
 the actual storage and WAL cost depends on the selected PDF bytes and database
 configuration and is not quantified here.
 
-Once source mapping, currency, size and operational limits are approved, the
+Once source mapping, separately available PDF files, size and operational limits are approved, the
 whole 809-document batch should run in one transaction so the archive is
 either complete or absent. Stage/validate candidate mappings before writes;
 within the transaction verify the target tenant exists, enforce the unique
@@ -121,9 +186,9 @@ database; SQL syntax and EF model compatibility remain to be verified in an
 approved isolated migration environment before release.
 
 Open validation before import/release: verify tenant existence through an
-approved environment; validate JSON encodings and snapshot provenance; settle
-currency and decimal reconciliation; confirm source status preservation and
-source ID mapping; measure selected PDF size/WAL implications; confirm
+approved environment; validate metadata and snapshot provenance; verify the
+separately supplied PDF source and matching map; confirm source status
+preservation and source ID mapping; measure selected PDF size/WAL implications; confirm
 PostgreSQL and Npgsql/EF type/index mapping; define a correction relation for
 post-commit errors; and implement/verify server-side `billing.read` tenant
 scoping and PDF hash checks. No tests, SQL execution, database connection,
