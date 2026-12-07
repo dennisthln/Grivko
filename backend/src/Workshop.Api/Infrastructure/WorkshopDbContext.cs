@@ -127,7 +127,7 @@ public sealed class WorkshopDbContext(DbContextOptions<WorkshopDbContext> option
             e.ToTable("letters"); e.HasKey(x => x.Id); e.HasIndex(x => new { x.TenantId, x.CreatedAt });
             e.Property(x => x.Title).HasMaxLength(240).IsRequired(); e.Property(x => x.Body).HasColumnType("text");
             e.HasIndex(x => new { x.TenantId, x.Status, x.CreatedAt });
-            e.Property(x => x.Status).HasMaxLength(16).IsRequired(); e.Property(x => x.Version).IsConcurrencyToken();
+            e.Property(x => x.Status).HasMaxLength(16).IsRequired().IsConcurrencyToken(); e.Property(x => x.Version).IsConcurrencyToken(); e.Property(x => x.TenantId).IsConcurrencyToken(); e.Property(x => x.LegacyReviewRequired).IsConcurrencyToken();
             e.Property(x => x.Template).HasMaxLength(40); e.Property(x => x.Layout).HasMaxLength(24);
             e.Property(x => x.RecipientSnapshot).HasColumnType("jsonb"); e.Property(x => x.SenderSnapshot).HasColumnType("jsonb");
             e.Property(x => x.BodyDocument).HasColumnType("jsonb"); e.Property(x => x.ContextSnapshot).HasColumnType("jsonb");

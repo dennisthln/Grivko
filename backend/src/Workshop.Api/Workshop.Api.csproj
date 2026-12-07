@@ -16,5 +16,6 @@
     <PackageReference Include="Npgsql.EntityFrameworkCore.PostgreSQL" Version="10.0.0" />
     <PackageReference Include="QuestPDF" Version="2025.7.4" />
     <PackageReference Include="Swashbuckle.AspNetCore" Version="9.0.6" />
+    <Content Include="../../docs/LETTER_GENERATOR_API.xml" Link="LETTER_GENERATOR_API.xml" CopyToOutputDirectory="PreserveNewest" />
   </ItemGroup>
 </Project>

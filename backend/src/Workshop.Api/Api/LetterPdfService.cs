@@ -1,3 +1,4 @@
+using System.Globalization;
 using QuestPDF.Fluent;
 using QuestPDF.Helpers;
 using QuestPDF.Infrastructure;
@@ -13,7 +14,7 @@ public static class LetterPdfService
         using var stream = new MemoryStream();
         Document.Create(document => document.Page(page =>
         {
-            page.Size(PageSizes.A4); page.Margin(layout == "COMPACT" ? 30 : 42); page.DefaultTextStyle(x => x.FontSize(layout == "COMPACT" ? 9 : 10));
+            page.Size(PageSizes.A4); page.Margin(layout == "COMPACT" ? 28 : layout == "SERVICE_REPORT" ? 50 : 42); page.DefaultTextStyle(x => x.FontSize(layout == "COMPACT" ? 9 : layout == "SERVICE_REPORT" ? 11 : 10));
             page.Header().Column(column =>
             {
                 column.Item().Row(row =>
@@ -28,9 +29,9 @@ public static class LetterPdfService
                 column.Spacing(14);
                 column.Item().Text(settings.SenderLine ?? string.Join(" · ", new[] { settings.CompanyName, settings.Street, $"{settings.PostalCode} {settings.City}" }.Where(x => !string.IsNullOrWhiteSpace(x)))).FontSize(7).FontColor(Colors.Grey.Medium);
                 column.Item().PaddingTop(8).Column(c => { foreach (var line in new[] { letter.RecipientName, letter.RecipientCompany, letter.RecipientStreet, $"{letter.RecipientPostalCode} {letter.RecipientCity}" }.Where(x => !string.IsNullOrWhiteSpace(x))) c.Item().Text(line!); });
-                column.Item().AlignRight().Text($"{settings.City}, {documentDate:dd.MM.yyyy}");
+                column.Item().AlignRight().Text($"{settings.City}, {documentDate.ToString("dd.MM.yyyy", CultureInfo.InvariantCulture)}");
                 column.Item().PaddingTop(12).Text(letter.Subject ?? letter.Title).FontSize(layout == "SERVICE_REPORT" ? 14 : 12).Bold();
-                if (layout == "SERVICE_REPORT") column.Item().Text("Servicebericht").FontSize(9).Bold().FontColor(Colors.Teal.Darken2);
+                if (layout == "SERVICE_REPORT") column.Item().Background(Colors.Teal.Lighten5).Padding(8).Text("Servicebericht").FontSize(12).Bold().FontColor(Colors.Teal.Darken2);
                 if (template == "QUESTION_APPROVAL") column.Item().Text("Bitte um Freigabe").FontSize(9).Italic();
                 if (template == "APPOINTMENT_HANDOVER") column.Item().Text("Terminübergabe").FontSize(9).Italic();
                 if (template == "STATUS_PICKUP") column.Item().Text("Fertigstellung und Abholung").FontSize(9).Italic();
@@ -51,7 +52,7 @@ public static class LetterPdfService
                         {
                             for (var index = 0; index < list.Items.Length; index++)
                             {
-                                var marker = list.Ordered ? $"{index + 1}." : "•";
+                                var marker = list.Ordered ? (index + 1).ToString(CultureInfo.InvariantCulture) + "." : "•";
                                 column.Item().Row(row =>
                                 {
                                     row.ConstantItem(20).Text(marker);

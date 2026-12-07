@@ -81,6 +81,8 @@ builder.Services.AddEndpointsApiExplorer();
 builder.Services.AddSwaggerGen(options =>
 {
     options.CustomSchemaIds(type => type.FullName?.Replace('+', '.') ?? type.Name);
+    var xmlPath = Path.Combine(AppContext.BaseDirectory, "LETTER_GENERATOR_API.xml");
+    if (File.Exists(xmlPath)) options.IncludeXmlComments(xmlPath, includeControllerXmlComments: true);
 });
 builder.Services.AddProblemDetails();
 
