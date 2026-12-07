@@ -89,7 +89,7 @@ if (app.Environment.IsDevelopment())
     // Keep local development databases created by EF compatible with the SQL
     // migration history used by deployments.
     await db.Database.EnsureCreatedAsync();
-    await SqlMigrationRunner.ApplyAsync(db, Environment.GetEnvironmentVariable("WORKSHOP_MIGRATIONS_PATH") ?? Path.Combine(app.Environment.ContentRootPath, "migrations"), CancellationToken.None);
+    await SqlMigrationRunner.ApplyAsync(db, Environment.GetEnvironmentVariable("WORKSHOP_MIGRATIONS_PATH") ?? Path.Combine(app.Environment.ContentRootPath, "migrations"), app.Environment.IsDevelopment(), CancellationToken.None);
     await DevelopmentSeed.SeedAsync(db, app.Configuration, CancellationToken.None);
     await DevelopmentSeed.EnsurePermissionsAsync(db, CancellationToken.None);
 }
@@ -225,6 +225,13 @@ internal static class DevelopmentSeed
         ("customers.manage", "Manage customers and vehicles"),
         ("billing.read", "View invoices, payments and invoice PDFs"),
         ("billing.manage", "Create, edit, finalize invoices and record payments"),
+        ("billing.draft.manage", "Create and edit invoice drafts"),
+        ("billing.finalize", "Finalize invoices"),
+        ("billing.payment.record", "Record invoice receipts"),
+        ("billing.payment.reverse", "Reverse new invoice receipt events"),
+        ("billing.profile.manage", "Manage billing profile and tax settings"),
+        ("billing.export", "Export invoice data"),
+        ("billing.audit.read", "Read invoice audit events"),
         ("tasks.manage", "Manage team tasks"),
         ("calendar.manage", "Manage workshop calendar"),
         ("calendar.read", "View workshop calendar"),

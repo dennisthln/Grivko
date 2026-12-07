@@ -5,7 +5,7 @@ namespace Workshop.Api.Infrastructure;
 
 public static class SqlMigrationRunner
 {
-    public static async Task ApplyAsync(WorkshopDbContext db, string migrationsPath, CancellationToken cancellationToken)
+    public static async Task ApplyAsync(WorkshopDbContext db, string migrationsPath, bool allowEnsureCreatedCompatibility, CancellationToken cancellationToken)
     {
         if (!Directory.Exists(migrationsPath)) return;
 
@@ -29,7 +29,11 @@ public static class SqlMigrationRunner
         // quoted EF column names (e.g. "TenantId" vs tenant_id).
         var ensureCreatedSchema = await HasEnsureCreatedSchemaAsync(connection, cancellationToken);
         if (ensureCreatedSchema)
+        {
+            if (!allowEnsureCreatedCompatibility)
+                throw new InvalidOperationException("EnsureCreated compatibility migrations are restricted to development environments.");
             await ApplyEnsureCreatedCompatibilityAsync(connection, migrationsPath, cancellationToken);
+        }
 
         if (applied.Count == 0 && ensureCreatedSchema)
         {
@@ -49,6 +53,9 @@ public static class SqlMigrationRunner
         foreach (var file in Directory.EnumerateFiles(migrationsPath, "*.sql").OrderBy(x => x, StringComparer.Ordinal))
         {
             var version = Path.GetFileNameWithoutExtension(file);
+            // 0031 is applied only by the EnsureCreated compatibility path here;
+            // release/deployment migration orchestration must opt into it explicitly.
+            if (version.Equals("0031_invoice_controls", StringComparison.OrdinalIgnoreCase)) continue;
             if (applied.Contains(version)) continue;
             await using var transaction = await connection.BeginTransactionAsync(cancellationToken);
             await using var command = connection.CreateCommand();
@@ -67,7 +74,7 @@ public static class SqlMigrationRunner
         // EnsureCreated does not apply SQL migrations that were added after the
         // local database was first created. These migrations are idempotent and
         // safe to replay on every development startup.
-        foreach (var fileName in new[] { "0011_vehicle_reception_details.sql", "0012_quality_checklists.sql", "0013_vehicle_reception_photos.sql", "0014_customer_approval_links.sql", "0015_part_reservations.sql", "0016_resource_booking_workflow.sql", "0017_time_clock_firmware.sql", "0018_offline_time_clock_sync.sql", "0019_rfid_live_assignment.sql", "0020_time_clock_provisioning.sql", "0021_attendance_provenance.sql", "0023_attendance_deletion.sql", "0024_leave_and_work_schedule.sql", "0025_leave_hours.sql", "0026_letters.sql", "0027_backfill_letter_documents.sql", "0028_document_import_metadata.sql", "0029_attendance_type.sql", "0030_invoice_expansion.sql" })
+        foreach (var fileName in new[] { "0011_vehicle_reception_details.sql", "0012_quality_checklists.sql", "0013_vehicle_reception_photos.sql", "0014_customer_approval_links.sql", "0015_part_reservations.sql", "0016_resource_booking_workflow.sql", "0017_time_clock_firmware.sql", "0018_offline_time_clock_sync.sql", "0019_rfid_live_assignment.sql", "0020_time_clock_provisioning.sql", "0021_attendance_provenance.sql", "0023_attendance_deletion.sql", "0024_leave_and_work_schedule.sql", "0025_leave_hours.sql", "0026_letters.sql", "0027_backfill_letter_documents.sql", "0028_document_import_metadata.sql", "0029_attendance_type.sql", "0030_invoice_expansion.sql", "0031_invoice_controls.sql" })
         {
             var file = Path.Combine(migrationsPath, fileName);
             if (!File.Exists(file)) continue;
