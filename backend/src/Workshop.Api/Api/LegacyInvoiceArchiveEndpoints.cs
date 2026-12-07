@@ -123,7 +123,7 @@ public static class LegacyInvoiceArchiveEndpoints
     private static LegacyInvoiceCustomerSnapshot Customer(JsonElement value) => new(
         GetString(value, "Salutation", "salutation"), GetString(value, "FirstName", "firstName"),
         GetString(value, "LastName", "lastName"), GetString(value, "CompanyName", "company"),
-        GetString(value, "Street", "street"), GetString(value, "HouseNumber", "houseNumber"),
+        GetString(value, "Street", "street"), GetString(value, "HouseNumber", "houseNumber") ?? GetString(value, "number", "number"),
         GetString(value, "Postcode", "postcode"), GetString(value, "City", "city"),
         GetString(value, "Country", "country"), GetString(value, "Email", "email"));
 
