@@ -257,10 +257,9 @@ def load_archive(source_path: Path) -> tuple[list[dict], collections.Counter]:
             total_raw = _required(doc, "Total")
             total = _raw_decimal(total_raw)
             invoice_date = _datetime(_required(doc, "Date"))
+            # Position is not unique in the source schema. Python's stable sort
+            # preserves dump order for rows that share a position.
             line_source = sorted(id_to_rows.get(source_id, []), key=lambda r: int(_required(r, "Position")))
-            positions = [int(_required(line, "Position")) for line in line_source]
-            if len(positions) != len(set(positions)):
-                raise ValueError("duplicate line position")
             lines = []
             line_total = Decimal(0)
             has_numeric = False
@@ -308,7 +307,10 @@ def load_archive(source_path: Path) -> tuple[list[dict], collections.Counter]:
 def inspect_pdfs(records: list[dict], pdf_dir: Path, issues: collections.Counter) -> tuple[int, int]:
     if not pdf_dir.is_dir():
         raise ImportErrorSafe("PDF directory is unavailable")
-    id_map = {r["SourceDocumentId"]: r for r in records}
+    number_map: dict[str, list[dict]] = collections.defaultdict(list)
+    for record in records:
+        if record["InvoiceNumber"] is not None:
+            number_map[record["InvoiceNumber"]].append(record)
     candidates: dict[str, list[Path]] = collections.defaultdict(list)
     total_bytes = 0
     try:
@@ -317,46 +319,71 @@ def inspect_pdfs(records: list[dict], pdf_dir: Path, issues: collections.Counter
             if not path.is_file() or path.suffix != ".pdf":
                 continue
             try:
-                stem_id = path.name[:-4]
-                UUID(stem_id)
-            except ValueError:
+                stem_number = path.name[:-4]
+            except (OSError, ValueError):
                 continue
-            if stem_id in id_map:
-                candidates[stem_id].append(path)
+            if stem_number in number_map:
+                candidates[stem_number].append(path)
     except OSError as exc:
         raise ImportErrorSafe("PDF directory could not be read") from exc
-    for source_id, paths in candidates.items():
-        if len(paths) > 1:
-            issues["multiple_pdf_candidates"] += 1
+    duplicate_source_numbers = sum(1 for matches in number_map.values() if len(matches) > 1)
+    if duplicate_source_numbers:
+        issues["duplicate_source_invoice_number"] += duplicate_source_numbers
+    for invoice_number, paths in candidates.items():
+        contents: dict[str, bytes] = {}
+        unreadable = False
+        invalid_content = False
+        for path in paths:
+            try:
+                raw_data = path.read_bytes()
+                total_bytes += len(raw_data)
+            except OSError:
+                issues["unreadable_pdf"] += 1
+                unreadable = True
+                continue
+            data = _pdf_payload(raw_data)
+            if data is None:
+                issues["corrupt_or_non_pdf"] += 1
+                invalid_content = True
+                continue
+            digest = hashlib.sha256(data).hexdigest()
+            contents.setdefault(digest, data)
+        records_for_number = number_map[invoice_number]
+        if len(records_for_number) > 1:
+            for record in records_for_number:
+                record["PdfMatchStatus"] = "multiple_distinct_contents"
             continue
-        path = paths[0]
-        try:
-            data = path.read_bytes()
-            total_bytes += len(data)
-        except OSError:
-            issues["unreadable_pdf"] += 1
+        for data in contents.values():
+            try:
+                from pypdf import PdfReader
+                import io
+                reader = PdfReader(io.BytesIO(data), strict=True)
+                if reader.is_encrypted:
+                    raise ValueError("encrypted PDF")
+                # Force page tree traversal to catch structural parse errors.
+                len(reader.pages)
+            except ImportError:
+                issues["pdf_validator_unavailable"] += 1
+                invalid_content = True
+            except Exception:
+                issues["corrupt_or_non_pdf"] += 1
+                invalid_content = True
+        if unreadable:
+            if len(paths) > 1:
+                records_for_number[0]["PdfMatchStatus"] = "multiple_distinct_contents"
             continue
-        if not data.startswith(b"%PDF-") or b"%%EOF" not in data[-2048:]:
-            issues["corrupt_or_non_pdf"] += 1
+        if len(contents) > 1:
+            records_for_number[0]["PdfMatchStatus"] = "multiple_distinct_contents"
             continue
-        try:
-            from pypdf import PdfReader
-            import io
-            reader = PdfReader(io.BytesIO(data), strict=True)
-            if reader.is_encrypted:
-                raise ValueError("encrypted PDF")
-            # Force page tree traversal to catch structural parse errors.
-            len(reader.pages)
-        except ImportError:
-            issues["pdf_validator_unavailable"] += 1
+        if not contents:
             continue
-        except Exception:
-            issues["corrupt_or_non_pdf"] += 1
+        if invalid_content:
             continue
-        record = id_map[source_id]
+        data = next(iter(contents.values()))
+        record = records_for_number[0]
         record["PdfBytes"] = data
         record["PdfSha256"] = hashlib.sha256(data).hexdigest()
-        record["PdfMatchStatus"] = "matched_single_content"
+        record["PdfMatchStatus"] = "matched_duplicate_content" if len(paths) > 1 else "matched_single_content"
     return total_bytes, sum(1 for r in records if r["PdfBytes"] is not None)
 
 
@@ -368,13 +395,54 @@ def report(records: list[dict], issues: collections.Counter, pdf_bytes: int, mat
     print(f"malformed optional metadata snapshots: {sum('invalid_source_metadata_json_payment_snapshot_unavailable' in r['SourceValidationFlagsJson'] for r in records)}")
     print(f"PDF candidates attached: {matched}")
     print(f"PDF records missing: {statuses.get('no_filename_match', 0)}")
+    print(f"PDF records ambiguous: {statuses.get('multiple_distinct_contents', 0)}")
+    print(f"PDF match status: {dict(sorted(statuses.items()))}")
+    stored_bytes = sum(len(r["PdfBytes"]) for r in records if r["PdfBytes"] is not None)
     print(f"candidate PDF bytes inspected: {pdf_bytes}")
+    print(f"verified PDF bytes to store: {stored_bytes}")
     print(f"line reconciliation: {dict(collections.Counter(r['LineReconciliationStatus'] for r in records))}")
     print(f"issues: {dict(sorted(issues.items())) if issues else 'none'}")
     if apply_result:
         print(f"apply result: {apply_result}")
     else:
         print("mode: dry-run (no database connection or writes)")
+
+
+def _pdf_payload(data: bytes) -> bytes | None:
+    """Return verified PDF body bytes, stripping only a complete HTTP 200 envelope."""
+    if data.startswith(b"%PDF-"):
+        pdf = data
+    elif data.startswith((b"HTTP/1.0 ", b"HTTP/1.1 ")):
+        header, separator, body = data.partition(b"\r\n\r\n")
+        if not separator:
+            return None
+        lines = header.split(b"\r\n")
+        if not re.fullmatch(rb"HTTP/1\.[01] 200(?: [^\r\n]*)?", lines[0]):
+            return None
+        headers: dict[bytes, bytes] = {}
+        for line in lines[1:]:
+            if b":" not in line:
+                return None
+            name, value = line.split(b":", 1)
+            key = name.strip().lower()
+            if not key or key in headers:
+                return None
+            headers[key] = value.strip()
+        if headers.get(b"content-type", b"").split(b";", 1)[0].strip().lower() != b"application/pdf":
+            return None
+        content_length = headers.get(b"content-length")
+        if content_length is not None:
+            try:
+                if int(content_length) != len(body):
+                    return None
+            except ValueError:
+                return None
+        pdf = body
+    else:
+        return None
+    if not pdf.startswith(b"%PDF-") or b"%%EOF" not in pdf[-2048:]:
+        return None
+    return pdf
 
 
 def apply_records(records: list[dict], connection_string: str) -> str:
