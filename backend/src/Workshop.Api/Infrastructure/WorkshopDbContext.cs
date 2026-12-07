@@ -54,6 +54,7 @@ public sealed class WorkshopDbContext(DbContextOptions<WorkshopDbContext> option
     public DbSet<PaymentEvent> PaymentEvents => Set<PaymentEvent>();
     public DbSet<InvoiceAuditEvent> InvoiceAuditEvents => Set<InvoiceAuditEvent>();
     public DbSet<InvoiceExportEvent> InvoiceExportEvents => Set<InvoiceExportEvent>();
+    public DbSet<LegacyInvoiceArchive> LegacyInvoiceArchives => Set<LegacyInvoiceArchive>();
     public DbSet<BillingIdempotency> BillingIdempotencies => Set<BillingIdempotency>();
     public DbSet<Notification> Notifications => Set<Notification>();
     public DbSet<OperationAssignment> OperationAssignments => Set<OperationAssignment>();
@@ -149,6 +150,29 @@ public sealed class WorkshopDbContext(DbContextOptions<WorkshopDbContext> option
             e.Property(x => x.Title).HasMaxLength(240).IsRequired(); e.Property(x => x.FileName).HasMaxLength(255).IsRequired(); e.Property(x => x.Category).HasMaxLength(80).IsRequired(); e.Property(x => x.Tags).HasMaxLength(1000); e.Property(x => x.SourceSystem).HasMaxLength(120); e.Property(x => x.ExternalId).HasMaxLength(240); e.Property(x => x.ContentType).HasMaxLength(160).IsRequired(); e.Property(x => x.Content).HasColumnType("bytea");
         });
         modelBuilder.Entity<DocumentIntegrationKey>(e => { e.ToTable("document_integration_keys"); e.HasKey(x => x.Id); e.HasIndex(x => x.KeyHash).IsUnique(); e.Property(x => x.Name).HasMaxLength(160).IsRequired(); e.Property(x => x.KeyHash).HasMaxLength(128).IsRequired(); e.HasOne<User>().WithMany().HasForeignKey(x => x.CreatedByUserId).OnDelete(DeleteBehavior.Restrict); });
+        modelBuilder.Entity<LegacyInvoiceArchive>(e =>
+        {
+            e.ToTable("legacy_invoice_archive"); e.HasKey(x => x.Id);
+            e.Property(x => x.Id).HasColumnName("Id"); e.Property(x => x.TenantId).HasColumnName("TenantId");
+            e.Property(x => x.SourceSystem).HasColumnName("SourceSystem").HasMaxLength(120).IsRequired();
+            e.Property(x => x.SourceDocumentId).HasColumnName("SourceDocumentId").HasMaxLength(128).IsRequired();
+            e.Property(x => x.InvoiceNumber).HasColumnName("InvoiceNumber").HasMaxLength(255);
+            e.Property(x => x.InvoiceDate).HasColumnName("InvoiceDate").HasColumnType("timestamp without time zone").IsRequired();
+            e.Property(x => x.SourceStatus).HasColumnName("SourceStatus").HasColumnType("text").IsRequired();
+            e.Property(x => x.Currency).HasColumnName("Currency").HasColumnType("character(3)");
+            e.Property(x => x.TotalAmount).HasColumnName("TotalAmount").HasColumnType("numeric(20,16)").IsRequired();
+            e.Property(x => x.SourceTotalLexical).HasColumnName("SourceTotalLexical").HasColumnType("text").IsRequired();
+            e.Property(x => x.CustomerSnapshotJson).HasColumnName("CustomerSnapshotJson").HasColumnType("jsonb").IsRequired();
+            e.Property(x => x.InvoiceLinesSnapshotJson).HasColumnName("InvoiceLinesSnapshotJson").HasColumnType("jsonb").IsRequired();
+            e.Property(x => x.SourcePaymentSnapshotJson).HasColumnName("SourcePaymentSnapshotJson").HasColumnType("jsonb");
+            e.Property(x => x.LineReconciliationStatus).HasColumnName("LineReconciliationStatus").HasMaxLength(24).IsRequired();
+            e.Property(x => x.SourceValidationFlagsJson).HasColumnName("SourceValidationFlagsJson").HasColumnType("jsonb").IsRequired();
+            e.Property(x => x.PdfBytes).HasColumnName("PdfBytes").HasColumnType("bytea");
+            e.Property(x => x.PdfSha256).HasColumnName("PdfSha256").HasMaxLength(64);
+            e.Property(x => x.PdfMatchStatus).HasColumnName("PdfMatchStatus").HasMaxLength(40).IsRequired();
+            e.Property(x => x.ImportedAt).HasColumnName("ImportedAt").HasColumnType("timestamp with time zone").IsRequired();
+            e.HasIndex(x => new { x.TenantId, x.InvoiceDate, x.Id });
+        });
         modelBuilder.Entity<Employee>(e =>
         {
             e.ToTable("employees"); e.HasKey(x => x.Id); e.HasIndex(x => new { x.TenantId, x.EmployeeNumber }).IsUnique();
