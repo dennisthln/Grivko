@@ -13,6 +13,7 @@ CREATE TABLE IF NOT EXISTS legacy_invoice_archive (
   "SourceTotalLexical" text NOT NULL,
   "CustomerSnapshotJson" jsonb NOT NULL,
   "InvoiceLinesSnapshotJson" jsonb NOT NULL,
+  "SourcePaymentSnapshotJson" jsonb,
   "LineReconciliationStatus" varchar(24) NOT NULL,
   "SourceValidationFlagsJson" jsonb NOT NULL DEFAULT '[]'::jsonb,
   "PdfBytes" bytea,
@@ -23,6 +24,15 @@ CREATE TABLE IF NOT EXISTS legacy_invoice_archive (
     jsonb_typeof("CustomerSnapshotJson") = 'object'
     AND jsonb_typeof("InvoiceLinesSnapshotJson") = 'array'
     AND jsonb_typeof("SourceValidationFlagsJson") = 'array'
+  ),
+  CONSTRAINT "CK_legacy_invoice_archive_SourcePaymentSnapshot" CHECK (
+    "SourcePaymentSnapshotJson" IS NULL OR (
+      jsonb_typeof("SourcePaymentSnapshotJson") = 'object'
+      AND ("SourcePaymentSnapshotJson" - 'IsPaid' - 'PaymentType' - 'PaymentDeadline') = '{}'::jsonb
+      AND (NOT ("SourcePaymentSnapshotJson" ? 'IsPaid') OR jsonb_typeof("SourcePaymentSnapshotJson" -> 'IsPaid') IN ('boolean', 'null'))
+      AND (NOT ("SourcePaymentSnapshotJson" ? 'PaymentType') OR jsonb_typeof("SourcePaymentSnapshotJson" -> 'PaymentType') IN ('string', 'null'))
+      AND (NOT ("SourcePaymentSnapshotJson" ? 'PaymentDeadline') OR jsonb_typeof("SourcePaymentSnapshotJson" -> 'PaymentDeadline') IN ('string', 'null'))
+    )
   ),
   CONSTRAINT "CK_legacy_invoice_archive_LineReconciliationStatus" CHECK (
     "LineReconciliationStatus" IN ('matched', 'mismatch', 'no_numeric_positions')

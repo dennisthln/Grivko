@@ -40,9 +40,10 @@ native invoice lifecycle semantics or printing its literal value.
 table with a restrictive tenant FK, and a unique key on tenant, source system
 and source document ID for idempotent identity. It carries source invoice
 number/date/status, nullable currency, precise total plus its original lexical
-token, JSONB customer and line snapshots, line reconciliation and source
-validation markers, nullable PDF bytes and SHA-256, and an explicit PDF match
-status. It has tenant-scoped date, status, number and PDF-status indexes,
+token, JSONB customer and line snapshots, a nullable source payment metadata
+snapshot, line reconciliation and source validation markers, nullable PDF
+bytes and SHA-256, and an explicit PDF match status. It has tenant-scoped date,
+status, number and PDF-status indexes,
 JSONB GIN indexes for containment predicates, and B-tree expression indexes
 for case-insensitive prefix search. There is deliberately no `CustomerId`,
 native invoice FK, or customer creation path.
@@ -53,6 +54,15 @@ membership context. The migration adds no permission or role grants. A PDF
 response is available only when bytes and hash exist and the stored hash is
 verified; unresolved records return metadata and their match status without a
 PDF response. This is a storage proposal, not endpoint implementation.
+
+`SourcePaymentSnapshotJson` is historical source metadata only. It holds only
+the normalized source fields `IsPaid` (boolean or JSON null), `PaymentType`
+(string or JSON null), and `PaymentDeadline` (string or JSON null); absent
+source keys remain absent, and the column is NULL if none of these fields is
+present. It excludes payment text and notes. It does not create actual payment
+events, derive or aggregate Grivko payment status, post money, or affect any
+balance. The original source status remains separately preserved in
+`SourceStatus` unchanged.
 
 ### Search contract
 
@@ -127,6 +137,19 @@ occurrences, never field values:
 | `Documents.MetaData` | `DocumentLayout`: object 448/null 7; `DocumentLayout.Closing` and `.Introduction`: string 448 each; `Payment`: object 441/null 14; `Payment.IsPaid`: boolean 436; `Payment.PaymentDeadline`: string 441; `Payment.PaymentText`: string 436; `Payment.PaymentType`: string 4/null 1; `Notes`: null 127/string 4; `displayReviewContainer`: boolean 344; `dunningLevel`: string 1; `invoice_id`: string 17; `layout`: object 323; `layout.closing`: string 320/null 3; `layout.introduction`: string 321/null 2; `notes`: null 5/string 7; `paymentDeadline`: string 153; `paymentType`: string 337; `payment_deadline`: string 15; `reminder_level`: number 15; `cancellation_document_id`: string 2. |
 | `Documents.CustomerMetaData` | Pascal-case variant (455 objects): `City`, `Country`, `FirstName`, `HouseNumber`, `LastName`, `Postcode`, `Salutation`, `Street` are strings 455 each; `CompanyName` is null 438/string 17. Lower-case variant (366 objects): `city`, `firstName`, `houseNumber`, `lastName`, `number`, `postcode`, `salutation`, `street` are strings 366 each; `country` is string 350; `company` is null 347/string 19; `email` is null 266/string 100. |
 | `Documents.CustomerObjectMetaData` | Pascal-case keys: `Brand`, `CreatedAt`, `Fin`, `Id`, `LicensePlate`, `Model`, `UpdatedAt` are strings 229 each; `Customer` is null 229; `CustomerId` string 229; `Documents` array 229; `FirstRegistration` and `NextTechnicalInspection` null 229 each; `LastMileage` null 207; `Mileage` number 121/string 108. Lower-case keys: `brand`, `fin`, `model` are strings 226 each; `licensePlate` string 225; `mileage` string 224/null 2. |
+
+The requested source payment fields are structurally usable in
+`Documents.MetaData`: `Payment.IsPaid` is boolean 436 times;
+`Payment.PaymentType` is string 4 times and null once; `paymentType` is string
+337 times; `Payment.PaymentDeadline` is string 441 times; `paymentDeadline` is
+string 153 times; and `payment_deadline` is string 15 times. Normalize these
+variants into the three-field `SourcePaymentSnapshotJson` contract above;
+preserve explicit nulls and omit fields absent from a source object. Do not
+copy `PaymentText` or `Notes` into this source payment projection. For aliases,
+prefer a present nested `Payment` key (including explicit null), then the
+camel-case key, then the snake-case deadline key; if multiple aliases are
+present and disagree, flag the source record and stop rather than silently
+choosing a value.
 
 `MetaData` also has nullable layout/payment fields as detailed above; the key
 inventory has no `Currency`, tax/VAT, discount, service-date, PDF, or explicit
