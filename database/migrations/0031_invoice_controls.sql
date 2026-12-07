@@ -287,9 +287,9 @@ DECLARE tenant_key text;
 DECLARE table_name text;
 DECLARE tables text[] := ARRAY['billing_profiles','invoice_tax_summaries','invoice_artifacts','invoice_relations','invoice_settlements','payment_events','invoice_audit_events','invoice_export_events','billing_idempotency'];
 BEGIN
-  IF EXISTS (SELECT 1 FROM information_schema.columns WHERE table_schema='public' AND table_name='tenants' AND column_name='Id') THEN
+  IF EXISTS (SELECT 1 FROM information_schema.columns WHERE information_schema.columns.table_schema='public' AND information_schema.columns.table_name='tenants' AND information_schema.columns.column_name='Id') THEN
     tenant_key := '"Id"';
-  ELSIF EXISTS (SELECT 1 FROM information_schema.columns WHERE table_schema='public' AND table_name='tenants' AND column_name='id') THEN
+  ELSIF EXISTS (SELECT 1 FROM information_schema.columns WHERE information_schema.columns.table_schema='public' AND information_schema.columns.table_name='tenants' AND information_schema.columns.column_name='id') THEN
     tenant_key := 'id';
   ELSE
     RAISE EXCEPTION 'Cannot add invoice controls tenant FKs: tenants key column not found';
@@ -309,10 +309,10 @@ DECLARE membership_user_key text;
 DECLARE tenant_actor_tables text[] := ARRAY['payment_events','invoice_audit_events','invoice_export_events','invoice_settlements'];
 DECLARE table_name text;
 BEGIN
-  IF EXISTS (SELECT 1 FROM information_schema.columns WHERE table_schema='public' AND table_name='memberships' AND column_name='TenantId') THEN
+  IF EXISTS (SELECT 1 FROM information_schema.columns WHERE information_schema.columns.table_schema='public' AND information_schema.columns.table_name='memberships' AND information_schema.columns.column_name='TenantId') THEN
     membership_tenant_key := '"TenantId"';
     membership_user_key := '"UserId"';
-  ELSIF EXISTS (SELECT 1 FROM information_schema.columns WHERE table_schema='public' AND table_name='memberships' AND column_name='tenant_id') THEN
+  ELSIF EXISTS (SELECT 1 FROM information_schema.columns WHERE information_schema.columns.table_schema='public' AND information_schema.columns.table_name='memberships' AND information_schema.columns.column_name='tenant_id') THEN
     membership_tenant_key := 'tenant_id';
     membership_user_key := 'user_id';
   ELSE
