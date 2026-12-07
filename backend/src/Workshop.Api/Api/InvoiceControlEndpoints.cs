@@ -190,7 +190,9 @@ public static class InvoiceControlEndpoints
             var profile = await db.BillingProfiles.AsNoTracking().SingleOrDefaultAsync(x => x.TenantId == tid, ct);
             if (profile is not null) invoice.SellerSnapshotJson = JsonSerializer.Serialize(ToProfile(profile), WebJson);
         }
-        try { var bytes = InvoicePdfService.Render(invoice, template, true); return Results.File(bytes, "application/pdf", "entwurf.pdf"); }
+        var pdfSettlements = await LoadPdfSettlements(db, tid, id, ct);
+        var dueAfterAllocations = Math.Max(0, invoice.GrossTotal - invoice.PaidTotal - pdfSettlements.Sum(x => x.Gross));
+        try { var bytes = InvoicePdfService.Render(invoice, template, true, pdfSettlements, dueAfterAllocations); return Results.File(bytes, "application/pdf", "entwurf.pdf"); }
         catch { return Problem(503, "ARTIFACT_STORAGE_UNAVAILABLE"); }
     }
 
@@ -221,7 +223,9 @@ public static class InvoiceControlEndpoints
             invoice.InvoiceNumber = $"INV-{year}-{number:0000}"; invoice.SellerSnapshotJson = JsonSerializer.Serialize(ToProfile(profile), WebJson); invoice.RecipientSnapshotJson = JsonSerializer.Serialize(recipient, WebJson); invoice.TaxProfileSnapshotJson = JsonSerializer.Serialize(new { profile.TaxRegime, profile.EffectiveFrom, profile.TaxPolicyVersion, profile.SmallBusinessWording, roundingPolicy = "PerLineNetThenTax-AwayFromZero-v1" }, WebJson);
             invoice.TemplateVersion = TemplateVersion(invoice.TemplateKey); invoice.RenderVersion = RenderVersion(invoice.TemplateKey); invoice.FinalizedByUserId = userId; invoice.FinalizedAt = now; invoice.Status = InvoiceStatus.Finalized; invoice.RowVersion++; invoice.UpdatedAt = now;
             byte[] pdf;
-            try { pdf = InvoicePdfService.Render(invoice, invoice.TemplateKey, false); } catch { return new IdemResult(503, new { code = "ARTIFACT_STORAGE_UNAVAILABLE" }); }
+            var pdfSettlements = await LoadPdfSettlements(db, tid, id, ct);
+            var dueAfterAllocations = Math.Max(0, invoice.GrossTotal - invoice.PaidTotal - pdfSettlements.Sum(x => x.Gross));
+            try { pdf = InvoicePdfService.Render(invoice, invoice.TemplateKey, false, pdfSettlements, dueAfterAllocations); } catch { return new IdemResult(503, new { code = "ARTIFACT_STORAGE_UNAVAILABLE" }); }
             if (pdf.Length is 0 or > 10485760) return new IdemResult(503, new { code = "ARTIFACT_STORAGE_UNAVAILABLE" });
             db.InvoiceArtifacts.Add(Artifact(tid, invoice.Id, "Pdf", pdf, "application/pdf", PdfGeneratorVersion, invoice.TemplateVersion, null, null, null));
             AddAudit(db, tid, userId, "invoice.finalized", "Invoice", id, before, InvoiceHash(invoice), ["InvoiceNumber", "Snapshots", "Totals", "TemplateKey", "TemplateVersion", "FinalizedAt"]);
@@ -370,8 +374,9 @@ public static class InvoiceControlEndpoints
             var settlementRows = await db.InvoiceSettlements.AsNoTracking().Where(x => x.TenantId == tid && x.FinalInvoiceId == id).ToListAsync(ct);
             var advanceIds = settlementRows.Select(x => x.AdvanceInvoiceId).Distinct().ToList();
             var advanceNumbers = await db.Invoices.AsNoTracking().Where(x => x.TenantId == tid && advanceIds.Contains(x.Id)).ToDictionaryAsync(x => x.Id, x => x.InvoiceNumber, ct);
-            var settlements = settlementRows.Select(x => new { advanceInvoiceNumber = advanceNumbers.GetValueOrDefault(x.AdvanceInvoiceId), allocatedAmount = x.AllocatedAmount, allocatedTaxAmount = x.AllocatedTaxAmount, taxCategory = x.TaxCategory, taxRate = x.TaxRate, taxReason = x.TaxReason }).ToList();
-            var modelWithRelations = BuildCiiModel(invoice, originalNumber, settlements);
+            var settlements = settlementRows.Select(x => new { advanceInvoiceNumber = advanceNumbers.GetValueOrDefault(x.AdvanceInvoiceId), allocatedAmount = x.AllocatedAmount, allocatedNet = x.AllocatedAmount - x.AllocatedTaxAmount, allocatedTaxAmount = x.AllocatedTaxAmount, taxCategory = x.TaxCategory, taxRate = x.TaxRate, taxReason = x.TaxReason }).ToList();
+            var remainingDue = Math.Max(0, invoice.GrossTotal - settlementRows.Sum(x => x.AllocatedAmount));
+            var modelWithRelations = BuildCiiModel(invoice, originalNumber, settlements, remainingDue);
             var result = await MustangInvoiceTool.GenerateAndValidateAsync(modelWithRelations, ct);
             if (result.Bytes is null || !result.Valid) return new IdemResult(422, new { status = "Failed", rulesetVersion = result.RulesetVersion ?? XmlRulesetVersion, errors = result.RuleIds.Select(rule => new { ruleId = rule, message = "Die lokale EN16931-Validierung wurde nicht bestanden." }).ToArray() });
             if (result.Bytes.Length > 10485760) return new IdemResult(422, new { status = "Failed", rulesetVersion = XmlRulesetVersion, errors = new[] { new { ruleId = "ARTIFACT_TOO_LARGE", message = "Die erzeugte Datei überschreitet die zulässige Größe." } } });
@@ -534,6 +539,14 @@ public static class InvoiceControlEndpoints
     }
 
     private static InvoiceArtifact Artifact(Guid tenantId, Guid invoiceId, string format, byte[] bytes, string mime, string generator, string? template, string? validation, string? validator, string? ruleset) => new() { TenantId = tenantId, InvoiceId = invoiceId, Format = format, ArtifactBytes = bytes, Sha256 = Sha(bytes), ByteLength = bytes.LongLength, MimeType = mime, GeneratorVersion = generator, TemplateVersion = template, ValidationStatus = validation, ValidatorVersion = validator, RulesetVersion = ruleset, CreatedAt = DateTimeOffset.UtcNow };
+    private static async Task<List<InvoicePdfSettlementLine>> LoadPdfSettlements(WorkshopDbContext db, Guid tenantId, Guid finalInvoiceId, CancellationToken ct)
+    {
+        var rows = await db.InvoiceSettlements.AsNoTracking().Where(x => x.TenantId == tenantId && x.FinalInvoiceId == finalInvoiceId).ToListAsync(ct);
+        if (rows.Count == 0) return [];
+        var advanceIds = rows.Select(x => x.AdvanceInvoiceId).Distinct().ToList();
+        var numbers = await db.Invoices.AsNoTracking().Where(x => x.TenantId == tenantId && advanceIds.Contains(x.Id)).ToDictionaryAsync(x => x.Id, x => x.InvoiceNumber, ct);
+        return rows.Select(x => new InvoicePdfSettlementLine(numbers.GetValueOrDefault(x.AdvanceInvoiceId) ?? "", x.TaxCategory, x.TaxRate, x.TaxReason, x.AllocatedAmount - x.AllocatedTaxAmount, x.AllocatedTaxAmount, x.AllocatedAmount)).ToList();
+    }
     private sealed record IdemResult(int Status, object Body);
     private static void AddAudit(WorkshopDbContext db, Guid tenantId, Guid actor, string action, string type, Guid? resource, string? before, string? after, string[] fields) => db.InvoiceAuditEvents.Add(new InvoiceAuditEvent { TenantId = tenantId, ActorUserId = actor, OccurredAt = DateTimeOffset.UtcNow, CorrelationId = Guid.NewGuid(), Action = action, ResourceType = type, ResourceId = resource, BeforeHash = before, AfterHash = after, SafeDiffJson = JsonSerializer.Serialize(fields, WebJson) });
 
@@ -580,7 +593,7 @@ public static class InvoiceControlEndpoints
         else invoice.RecipientSnapshotJson = JsonSerializer.Serialize(new RecipientSnapshot(customer.CompanyName ?? $"{customer.FirstName} {customer.LastName}".Trim(), customer.FirstName, customer.LastName, customer.CompanyName, customer.Street ?? "", customer.PostalCode ?? "", customer.City ?? "", "DE", customer.Email, customer.Phone, customer.VatId), WebJson);
     }
 
-    private static object BuildCiiModel(Invoice invoice, string? originalInvoiceNumber, IReadOnlyList<object> settlements)
+    private static object BuildCiiModel(Invoice invoice, string? originalInvoiceNumber, IReadOnlyList<object> settlements, decimal remainingDue)
     {
         var seller = JsonSerializer.Deserialize<JsonElement>(invoice.SellerSnapshotJson!, WebJson); var recipient = JsonSerializer.Deserialize<JsonElement>(invoice.RecipientSnapshotJson!, WebJson);
         string Get(JsonElement e, params string[] keys)
@@ -589,6 +602,6 @@ public static class InvoiceControlEndpoints
             return "";
         }
         // The adapter receives only invoice data in a private file, never in argv or logs.
-        return new { invoiceNumber = invoice.InvoiceNumber, issueDate = invoice.IssueDate.ToString("yyyy-MM-dd"), dueDate = invoice.DueDate.ToString("yyyy-MM-dd"), serviceDate = invoice.ServiceDate?.ToString("yyyy-MM-dd"), servicePeriodStart = invoice.ServicePeriodStart?.ToString("yyyy-MM-dd"), servicePeriodEnd = invoice.ServicePeriodEnd?.ToString("yyyy-MM-dd"), kind = invoice.Kind, originalInvoiceNumber, notes = invoice.Notes, currency = "EUR", seller = new { legalName = Get(seller, "sellerName", "sellerLegalName", "SellerLegalName"), street = Get(seller, "street"), postalCode = Get(seller, "postalCode"), city = Get(seller, "city"), taxNumber = Get(seller, "taxNumber"), vatId = Get(seller, "vatId") }, recipient = new { legalName = Get(recipient, "legalName"), street = Get(recipient, "street"), postalCode = Get(recipient, "postalCode"), city = Get(recipient, "city"), taxNumber = "", vatId = Get(recipient, "vatId") }, items = invoice.Items.Select(x => new { description = x.Description, unit = x.Unit, quantity = x.Quantity, unitPriceNet = x.UnitPriceNet, discountAmount = x.DiscountAmount ?? 0, taxCategory = x.TaxCategory, taxRate = x.TaxRate, taxReason = x.TaxReason }), settlements };
+        return new { invoiceNumber = invoice.InvoiceNumber, issueDate = invoice.IssueDate.ToString("yyyy-MM-dd"), dueDate = invoice.DueDate.ToString("yyyy-MM-dd"), serviceDate = invoice.ServiceDate?.ToString("yyyy-MM-dd"), servicePeriodStart = invoice.ServicePeriodStart?.ToString("yyyy-MM-dd"), servicePeriodEnd = invoice.ServicePeriodEnd?.ToString("yyyy-MM-dd"), kind = invoice.Kind, originalInvoiceNumber, remainingDue, notes = invoice.Notes, currency = "EUR", seller = new { legalName = Get(seller, "sellerName", "sellerLegalName", "SellerLegalName"), street = Get(seller, "street"), postalCode = Get(seller, "postalCode"), city = Get(seller, "city"), taxNumber = Get(seller, "taxNumber"), vatId = Get(seller, "vatId") }, recipient = new { legalName = Get(recipient, "legalName"), street = Get(recipient, "street"), postalCode = Get(recipient, "postalCode"), city = Get(recipient, "city"), taxNumber = "", vatId = Get(recipient, "vatId") }, items = invoice.Items.Select(x => new { description = x.Description, unit = x.Unit, quantity = x.Quantity, unitPriceNet = x.UnitPriceNet, discountAmount = x.DiscountAmount ?? 0, taxCategory = x.TaxCategory, taxRate = x.TaxRate, taxReason = x.TaxReason }), settlements };
     }
 }

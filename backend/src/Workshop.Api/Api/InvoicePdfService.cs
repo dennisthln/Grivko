@@ -7,13 +7,15 @@ using Workshop.Api.Domain;
 
 namespace Workshop.Api.Api;
 
+public sealed record InvoicePdfSettlementLine(string AdvanceInvoiceNumber, string TaxCategory, decimal TaxRate, string? TaxReason, decimal Net, decimal Tax, decimal Gross);
+
 public static class InvoicePdfService
 {
     private const string RendererVersion = "QuestPDF-2025.7.4";
 
     public static byte[] Render(Invoice invoice) => Render(invoice, invoice.TemplateKey ?? "Classic", invoice.Status == InvoiceStatus.Draft);
 
-    public static byte[] Render(Invoice invoice, string templateKey, bool preview)
+    public static byte[] Render(Invoice invoice, string templateKey, bool preview, IReadOnlyList<InvoicePdfSettlementLine>? settlements = null, decimal? remainingDue = null)
     {
         if (templateKey is not ("Classic" or "Compact" or "Workshop")) throw new ArgumentOutOfRangeException(nameof(templateKey));
         QuestPDF.Settings.License = LicenseType.Community;
@@ -61,10 +63,30 @@ public static class InvoicePdfService
                         column.Item().BorderBottom(0.5f).BorderColor(Colors.Grey.Lighten2).PaddingVertical(4).Row(r => { r.RelativeItem().Text($"{summary.TaxCategory} {summary.TaxRate:0.##}%{(string.IsNullOrWhiteSpace(summary.TaxReason) ? "" : $" · {summary.TaxReason}")}"); r.RelativeItem().AlignRight().Text($"Basis {Money(summary.TaxableBasis)} · Rabatt {Money(summary.DiscountAmount)} · Steuer {Money(summary.TaxAmount)} · Brutto {Money(summary.GrossAmount)}"); });
                 else
                     foreach (var group in invoice.Items.GroupBy(x => new { x.TaxCategory, x.TaxRate, x.TaxReason })) column.Item().Text($"{group.Key.TaxCategory} {group.Key.TaxRate:0.##}% · Basis {Money(group.Sum(i => i.NetTotal + (i.DiscountAmount ?? 0)))} · Rabatt {Money(group.Sum(i => i.DiscountAmount ?? 0))} · Steuer {Money(group.Sum(i => i.TaxTotal))} · Brutto {Money(group.Sum(i => i.GrossTotal))}");
+                if (settlements is { Count: > 0 })
+                {
+                    column.Item().PaddingTop(8).Text("VERRECHNUNG VORAUSRECHNUNGEN NACH STEUERGRUPPE").Bold().FontColor(primary);
+                    column.Item().Table(table =>
+                    {
+                        table.ColumnsDefinition(cols => { cols.RelativeColumn(2.1f); cols.RelativeColumn(2.3f); cols.RelativeColumn(1); cols.RelativeColumn(1); cols.RelativeColumn(1); });
+                        table.Header(h => { h.Cell().Element(HeaderCell).Text("Vorausrechnung"); h.Cell().Element(HeaderCell).Text("Steuergruppe"); h.Cell().Element(HeaderCell).AlignRight().Text("Netto"); h.Cell().Element(HeaderCell).AlignRight().Text("Steuer"); h.Cell().Element(HeaderCell).AlignRight().Text("Brutto"); });
+                        foreach (var allocation in settlements)
+                        {
+                            var group = $"{allocation.TaxCategory} {allocation.TaxRate:0.##}%" + (string.IsNullOrWhiteSpace(allocation.TaxReason) ? "" : $" · {allocation.TaxReason}");
+                            table.Cell().Element(BodyCell).Text(allocation.AdvanceInvoiceNumber);
+                            table.Cell().Element(BodyCell).Text(group);
+                            table.Cell().Element(BodyCell).AlignRight().Text(Money(allocation.Net));
+                            table.Cell().Element(BodyCell).AlignRight().Text(Money(allocation.Tax));
+                            table.Cell().Element(BodyCell).AlignRight().Text(Money(allocation.Gross));
+                        }
+                    });
+                    column.Item().AlignRight().Text($"Verrechnete Vorauszahlungen: {Money(settlements.Sum(x => x.Gross))} EUR").Bold();
+                }
                 column.Item().AlignRight().Column(totals =>
                 {
                     totals.Item().Text($"Nettobetrag: {Money(invoice.NetTotal)}"); totals.Item().Text($"Umsatzsteuer: {Money(invoice.TaxTotal)}");
                     totals.Item().PaddingTop(4).Text($"Rechnungsbetrag: {Direction(invoice.Kind)}{Money(invoice.GrossTotal)} EUR").Bold().FontSize(12);
+                    if (settlements is { Count: > 0 }) totals.Item().Text($"Restforderung nach Verrechnung: {Money(remainingDue ?? Math.Max(0, invoice.GrossTotal - settlements.Sum(x => x.Gross)))} EUR").Bold().FontSize(12);
                 });
                 if (!string.IsNullOrWhiteSpace(invoice.Notes)) column.Item().Element(c => Card(c, "HINWEIS", invoice.Notes));
                 var wording = Text(profile, "smallBusinessWording", "SmallBusinessWording"); if (!string.IsNullOrWhiteSpace(wording)) column.Item().Text(wording).FontColor(primary).Bold();

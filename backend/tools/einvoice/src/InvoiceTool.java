@@ -24,6 +24,7 @@ import java.time.LocalDate;
 import java.time.ZoneOffset;
 import java.util.ArrayList;
 import java.util.Date;
+import java.util.HashSet;
 import java.util.List;
 import java.util.Locale;
 import java.util.TreeSet;
@@ -121,10 +122,10 @@ public final class InvoiceTool {
         String originalNumber = optionalText(root, "originalInvoiceNumber");
         switch (kind) {
             case "Standard", "Advance", "Final" -> { }
-            case "Correction" -> invoice.setCorrection(required(originalNumber));
-            case "CreditNote" -> invoice.setCreditNote(required(originalNumber));
+            case "Correction" -> invoice.setCorrection(requiredValue(originalNumber));
+            case "CreditNote" -> invoice.setCreditNote(requiredValue(originalNumber));
             case "DebitNote" -> {
-                invoice.setInvoiceReferencedDocumentID(required(originalNumber));
+                invoice.setInvoiceReferencedDocumentID(requiredValue(originalNumber));
                 invoice.setDocumentCode("84");
             }
             default -> throw new IllegalArgumentException();
@@ -134,19 +135,33 @@ public final class InvoiceTool {
 
         JsonNode settlements = root.path("settlements");
         BigDecimal prepaid = BigDecimal.ZERO;
+        HashSet<String> referencedAdvances = new HashSet<>();
         if (!settlements.isMissingNode()) {
             if (!settlements.isArray() || settlements.size() > 50) throw new IllegalArgumentException();
             for (JsonNode settlement : settlements) {
                 String advanceNumber = requiredText(settlement, "advanceInvoiceNumber");
                 BigDecimal allocated = requiredDecimal(settlement, "allocatedAmount");
-                if (allocated.signum() <= 0) throw new IllegalArgumentException();
-                ReferencedDocument ref = new ReferencedDocument();
-                ref.setIssuerAssignedID(advanceNumber);
-                invoice.addInvoiceReferencedDocument(ref);
+                BigDecimal net = requiredDecimal(settlement, "allocatedNet");
+                BigDecimal tax = requiredDecimal(settlement, "allocatedTaxAmount");
+                BigDecimal rate = requiredDecimal(settlement, "taxRate");
+                String category = requiredText(settlement, "taxCategory");
+                String reason = optionalText(settlement, "taxReason");
+                if (allocated.signum() <= 0 || net.signum() < 0 || tax.signum() < 0 || net.add(tax).compareTo(allocated) != 0) throw new IllegalArgumentException();
+                if (referencedAdvances.add(advanceNumber)) {
+                    ReferencedDocument ref = new ReferencedDocument();
+                    ref.setIssuerAssignedID(advanceNumber);
+                    invoice.addInvoiceReferencedDocument(ref);
+                }
+                invoice.addNote("Vorausrechnung " + advanceNumber + "; Steuergruppe " + category + " " + rate.toPlainString() + "%" + (reason == null ? "" : " (" + reason + ")") + "; verrechnet netto " + net.toPlainString() + " EUR, Steuer " + tax.toPlainString() + " EUR, brutto " + allocated.toPlainString() + " EUR");
                 prepaid = prepaid.add(allocated);
             }
         }
-        if (prepaid.signum() > 0) invoice.setTotalPrepaidAmount(prepaid);
+        if (prepaid.signum() > 0) {
+            invoice.setTotalPrepaidAmount(prepaid);
+            BigDecimal remaining = root.path("remainingDue").decimalValue();
+            if (remaining.signum() < 0) throw new IllegalArgumentException();
+            invoice.addNote("Restforderung nach Verrechnung der Vorauszahlungen: " + remaining.toPlainString() + " EUR");
+        }
 
         for (JsonNode line : lines) invoice.addItem(toItem(line, kind));
         return invoice;
@@ -216,6 +231,11 @@ public final class InvoiceTool {
 
     private static String requiredText(JsonNode node, String field) {
         String value = optionalText(node, field);
+        if (value == null || value.isBlank()) throw new IllegalArgumentException();
+        return value;
+    }
+
+    private static String requiredValue(String value) {
         if (value == null || value.isBlank()) throw new IllegalArgumentException();
         return value;
     }
