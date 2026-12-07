@@ -6,8 +6,8 @@ CREATE TABLE IF NOT EXISTS legacy_invoice_archive (
   "SourceSystem" varchar(120) NOT NULL,
   "SourceDocumentId" varchar(128) NOT NULL,
   "InvoiceNumber" varchar(255),
-  "InvoiceDate" date NOT NULL,
-  "SourceStatus" varchar(120) NOT NULL,
+  "InvoiceDate" timestamp without time zone NOT NULL,
+  "SourceStatus" text NOT NULL,
   "Currency" char(3),
   "TotalAmount" numeric(20,16) NOT NULL,
   "SourceTotalLexical" text NOT NULL,
@@ -79,8 +79,27 @@ CREATE INDEX IF NOT EXISTS "IX_legacy_invoice_archive_TenantId_SourceStatus_Invo
   ON legacy_invoice_archive ("TenantId", "SourceStatus", "InvoiceDate" DESC);
 CREATE INDEX IF NOT EXISTS "IX_legacy_invoice_archive_TenantId_InvoiceNumber"
   ON legacy_invoice_archive ("TenantId", "InvoiceNumber");
+-- Prefix-only name/number search; no pg_trgm or other extension is required.
+CREATE INDEX IF NOT EXISTS "IX_legacy_invoice_archive_InvoiceNumberPrefix"
+  ON legacy_invoice_archive ("TenantId", lower("InvoiceNumber") text_pattern_ops);
+CREATE INDEX IF NOT EXISTS "IX_legacy_invoice_archive_CustomerFirstNamePrefix"
+  ON legacy_invoice_archive (
+    "TenantId",
+    lower(COALESCE("CustomerSnapshotJson" ->> 'FirstName', "CustomerSnapshotJson" ->> 'firstName', '')) text_pattern_ops
+  );
+CREATE INDEX IF NOT EXISTS "IX_legacy_invoice_archive_CustomerLastNamePrefix"
+  ON legacy_invoice_archive (
+    "TenantId",
+    lower(COALESCE("CustomerSnapshotJson" ->> 'LastName', "CustomerSnapshotJson" ->> 'lastName', '')) text_pattern_ops
+  );
+CREATE INDEX IF NOT EXISTS "IX_legacy_invoice_archive_CustomerCompanyPrefix"
+  ON legacy_invoice_archive (
+    "TenantId",
+    lower(COALESCE("CustomerSnapshotJson" ->> 'CompanyName', "CustomerSnapshotJson" ->> 'company', '')) text_pattern_ops
+  );
 CREATE INDEX IF NOT EXISTS "IX_legacy_invoice_archive_TenantId_PdfMatchStatus"
   ON legacy_invoice_archive ("TenantId", "PdfMatchStatus");
+-- jsonb_path_ops supports JSON containment predicates (@>), not substring search.
 CREATE INDEX IF NOT EXISTS "IX_legacy_invoice_archive_CustomerSnapshotJson_Gin"
   ON legacy_invoice_archive USING gin ("CustomerSnapshotJson" jsonb_path_ops);
 CREATE INDEX IF NOT EXISTS "IX_legacy_invoice_archive_InvoiceLinesSnapshotJson_Gin"

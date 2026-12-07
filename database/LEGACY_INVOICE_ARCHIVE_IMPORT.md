@@ -42,8 +42,9 @@ and source document ID for idempotent identity. It carries source invoice
 number/date/status, nullable currency, precise total plus its original lexical
 token, JSONB customer and line snapshots, line reconciliation and source
 validation markers, nullable PDF bytes and SHA-256, and an explicit PDF match
-status. It has tenant-scoped date, status, number and PDF-status indexes plus
-JSONB GIN indexes for snapshot search. There is deliberately no `CustomerId`,
+status. It has tenant-scoped date, status, number and PDF-status indexes,
+JSONB GIN indexes for containment predicates, and B-tree expression indexes
+for case-insensitive prefix search. There is deliberately no `CustomerId`,
 native invoice FK, or customer creation path.
 
 The intended GET browse/detail/PDF endpoints must authorize with the existing
@@ -52,6 +53,29 @@ membership context. The migration adds no permission or role grants. A PDF
 response is available only when bytes and hash exist and the stored hash is
 verified; unresolved records return metadata and their match status without a
 PDF response. This is a storage proposal, not endpoint implementation.
+
+### Search contract
+
+The requested search is a case-insensitive, literal prefix search within the
+tenant selected by the server-side membership context. It searches
+`InvoiceNumber` and only the customer snapshot's first name, last name and
+company fields (both observed key casings: `FirstName`/`firstName`,
+`LastName`/`lastName`, `CompanyName`/`company`). It does not search email,
+street, notes, vehicle data, or other snapshot PII. A query prefix matches
+when any one of those complete fields starts with that prefix; arbitrary
+substring and token-anywhere matching are not promised.
+
+The migration indexes `TenantId` plus `lower(InvoiceNumber)` and each
+`lower(COALESCE(snapshot PascalCase key, snapshot camelCase key, ''))` using
+`text_pattern_ops`. The query must use those same expressions, include the
+tenant equality predicate in every request, lowercase the trimmed prefix using
+the database collation, escape `\\`, `%`, and `_`, append `%`, then bind that
+parameter as the LIKE pattern (with `ESCAPE E'\\'`). For example, each
+indexed expression is compared as `expression LIKE :pattern ESCAPE E'\\'`;
+the SQL itself is parameterized. This provides prefix matching without SQL
+wildcard injection or a database extension. The JSONB `jsonb_path_ops` GIN indexes support
+containment (`@>`) filters only; they do not accelerate arbitrary substring
+search and are not used by this prefix contract.
 
 Rows are append-only: database triggers reject UPDATE, DELETE and TRUNCATE.
 The importer should treat a retry with the same tenant/source key and
@@ -65,8 +89,12 @@ set respectively `multiple_distinct_contents` or `no_filename_match`.
 ## Source mapping and blockers
 
 Schema definitions identify the exact sources: `Documents.Number` (nullable
-varchar), `Documents.Date` (datetime), `Documents.Status` (longtext), and
-`Documents.Total` (double). The document-level `CustomerMetaData` is the
+varchar), `Documents.Date` (datetime(6)), `Documents.Status` (longtext), and
+`Documents.Total` (double). The migration stores `InvoiceDate` as
+`timestamp without time zone` to retain the source datetime and microseconds;
+presentation can display its date portion without changing the stored value.
+`SourceStatus` is `text`, so the source's `longtext` values are not constrained
+by an invented maximum length. The document-level `CustomerMetaData` is the
 customer snapshot source: all 821 values parse as JSON objects with customer
 field keys; it is structurally a document snapshot, though the dump does not
 prove when that snapshot was captured. Do not substitute current `customers`
@@ -145,9 +173,9 @@ Set `LineReconciliationStatus` to one of the three class names above and use
 status, negative header/line amount, or source anomaly. These are annotations,
 not corrections.
 
-Confirm date-only conversion from source `datetime(6)` and source-system name
-and ID normalization before import. Keep invalid metadata as source-validation
-flags rather than inventing fields or repairing source values.
+Confirm source-system name and ID normalization before import. Keep invalid
+metadata as source-validation flags rather than inventing fields or repairing
+source values.
 
 ## Transaction, volume and recovery
 
