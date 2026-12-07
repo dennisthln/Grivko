@@ -17,20 +17,20 @@ total, customer reference and customer metadata; customer name/contact fields;
 and line position/type/content/item reference plus item name, quantity, unit,
 VAT percentage, price and total price.
 
-The confirmed scope is 809 invoice-like documents out of 821 source documents;
-the other 12 are excluded. A separate PDF matching inventory reports 608
-documents with one distinct PDF content (330 with one physical candidate and
-278 with multiple byte-identical candidates), 178 with multiple distinct
-contents, and 23 without a filename match. Thus 201 records have no selected
-PDF and need unresolved match statuses. The 278 identical copies collapse to
-one content per source document. Eighteen distinct PDFs without an invoice
-association are excluded (three in duplicate-content groups and fifteen
-single-content PDFs). The SQL dump contains no PDF byte/content column or PDF
-file table, so its contents alone cannot supply those 608 PDFs; a separately
-approved file source is required. It does contain `PdfRenderTokens` with an
-opaque `MetaData` field, which is outside the four-field JSON audit below and
-does not provide PDF bytes. The source has six generically
-cancelled documents and five unclassified status classes with counts 772, 25,
+The exact source allowlist is `INVOICE` (786 rows), `INVOICE_REMINDER` (17),
+and `INVOICE_CANCELLATION` (6), for 809 of 821 source documents. `OFFER` (8)
+and `ORDER` (4) are excluded. These counts come from the `Documents.Type`
+column in the supplied dump. The source statuses contain no identifiable draft
+or concept markers in those allowlisted classes. Unknown Type values, duplicate
+source IDs, invalid rows, or draft markers stop apply and appear as aggregate
+review blockers. An earlier PDF inventory used filename-number assumptions;
+its counts are not valid for this importer. Recompute inventory using each
+PDF basename with only `.pdf` removed and an exact parse to `Documents.Id`.
+That inventory was not performed here because the remote PDF origin is outside
+the permitted implementation scope. The SQL dump contains no PDF byte/content
+column or PDF file table, so a separately staged and approved local file source
+is required. It does contain `PdfRenderTokens` with an opaque `MetaData` field,
+which does not provide PDF bytes. The source has six generically cancelled documents and five unclassified status classes with counts 772, 25,
 3, 2 and 1. Preserve every original status as supplied without mapping it to
 native invoice lifecycle semantics or printing its literal value.
 
@@ -91,10 +91,10 @@ Rows are append-only: database triggers reject UPDATE, DELETE and TRUNCATE.
 The importer should treat a retry with the same tenant/source key and
 identical canonical payload as already imported. If the key exists but any
 source data or content hash differs, abort the complete import and investigate;
-never overwrite the archived row or silently accept divergent input. For
-matched duplicate-content PDFs, verify bytes/hash equality and persist one
-copy. For multiple distinct contents or no filename match, persist no PDF and
-set respectively `multiple_distinct_contents` or `no_filename_match`.
+never overwrite the archived row or silently accept divergent input. Under the
+importer policy, any second PDF candidate for a source ID is a review blocker
+and is never resolved by choosing or deduplicating candidates. Missing
+candidates use `no_filename_match`.
 
 ## Source mapping and blockers
 
@@ -160,8 +160,9 @@ The source has no currency field or currency key. Store `Currency` as NULL to
 mean unknown and never infer EUR from locale or tenant settings. None of the
 four audited JSON fields contains a PDF key or invoice-issue-time snapshot;
 the opaque render-token metadata is not evidence of archived PDF content. The
-separate 608-content inventory is not enough to import PDF bytes without the
-approved file source and per-document mapping.
+prior PDF inventory does not establish an importable mapping. A new local
+inventory must match exact PDF basename stems to `Documents.Id`; no previous
+filename-number count is accepted as evidence.
 
 ### Numeric precision and reconciliation
 
@@ -217,7 +218,8 @@ within the transaction verify the target tenant exists, enforce the unique
 source key, compare existing rows on retries, insert only the specified 809
 documents, and verify counts/status/hash totals before commit. Any unexpected
 tenant, source-key, payload, PDF, or reconciliation result aborts the
-transaction. The 18 unassociated PDFs are never staged for insertion.
+transaction. PDFs without an exact allowlisted source ID are never staged for
+insertion. A multiple-candidate source ID is a review blocker and stops apply.
 
 Before commit, rollback the transaction to undo a failed or rejected import.
 After commit, do not edit or delete append-only rows; use an approved additive
@@ -245,3 +247,50 @@ post-commit errors; and implement/verify server-side `billing.read` tenant
 scoping and PDF hash checks. No tests, SQL execution, database connection,
 migration application, data import or file import were performed for this
 draft.
+
+
+## Importer operation and safeguards
+
+`tools/ninjaoffice_legacy_invoice_import.py` reads the supplied MySQL dump and a
+separately staged local PDF directory. It defaults to a read-only dry run and
+prints only aggregate source counts, PDF counts/bytes, reconciliation totals,
+and issue counts. It never prints customer data, source IDs, filenames, hashes,
+or PDF contents. PDF filenames are matched solely by exact `Documents.Id`;
+invoice-number matching, normalization, and fuzzy matching are not performed.
+Only files with the literal `.pdf` extension are considered. Files linked to
+excluded source types are ignored. Missing PDFs remain in scope with
+`no_filename_match`; multiple candidates, invalid/corrupt PDF bytes, duplicate
+source IDs, invalid source rows, and ambiguous Type values are blockers.
+`pypdf` must be available at runtime to validate candidate PDF structure; when
+it is absent, any matching candidate produces a blocker.
+
+After the approved PDF files have been staged locally, the dry run is invoked
+as:
+
+```sh
+python3 tools/ninjaoffice_legacy_invoice_import.py \
+  --source /Users/dennis/Downloads/ninjaofficev2_test.sql \
+  --pdf-dir /path/to/approved/local/pdf-archive
+```
+
+Apply mode is deliberately separate and requires the exact tenant argument,
+hidden runtime prompts for the PostgreSQL connection string and typed phrase,
+and a blocker-free preflight:
+
+```sh
+python3 tools/ninjaoffice_legacy_invoice_import.py \
+  --source /Users/dennis/Downloads/ninjaofficev2_test.sql \
+  --pdf-dir /path/to/approved/local/pdf-archive \
+  --apply --tenant-id 74fe500e-25af-4127-b80b-4be327c21d3c
+```
+
+The operator must enter `IMPORT NINJAOFFICE ARCHIVE TO DEMO TENANT` at the
+confirmation prompt. Apply requires `psycopg` in the runtime environment and
+uses one transaction. Each key is `(TenantId, SourceSystem, SourceDocumentId)`.
+An identical existing row is counted as a no-op; any differing field or PDF
+hash aborts and rolls back the full transaction. Rows are never updated or
+deleted. A failed transaction can be retried after resolving its cause; an
+already committed identical batch is a no-op. A divergent committed row
+requires investigation and an approved additive correction design; this tool
+never repairs it. No apply, database connection, remote PDF access, migration,
+or deployment was performed during implementation.
