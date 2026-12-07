@@ -482,7 +482,7 @@ DECLARE original payment_events%ROWTYPE;
 BEGIN
   IF NEW."EventType"='Reversal' THEN
     SELECT * INTO original FROM payment_events WHERE "TenantId"=NEW."TenantId" AND "InvoiceId"=NEW."InvoiceId" AND "Id"=NEW."ReversesEventId" FOR KEY SHARE;
-    IF original."Id" IS NULL OR original."EventType'<>'Receipt' OR original."Amount"<>NEW."Amount" THEN
+    IF original."Id" IS NULL OR original."EventType"<>'Receipt' OR original."Amount"<>NEW."Amount" THEN
       RAISE EXCEPTION 'reversal must fully reverse one receipt event' USING ERRCODE='23514';
     END IF;
   END IF;
