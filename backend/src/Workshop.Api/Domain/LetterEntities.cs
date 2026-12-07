@@ -30,4 +30,35 @@ public sealed class Letter : TenantEntity
     public required string Body { get; set; }
     public Guid CreatedByUserId { get; set; }
     public DateTimeOffset? SentAt { get; set; }
+    public string Status { get; set; } = "DRAFT";
+    public int Version { get; set; } = 1;
+    public string? Template { get; set; }
+    public string? Layout { get; set; }
+    public Guid? CustomerId { get; set; }
+    public Guid? VehicleId { get; set; }
+    public Guid? WorkOrderId { get; set; }
+    public Guid? ParentLetterId { get; set; }
+    public string? RecipientSnapshot { get; set; }
+    public string? SenderSnapshot { get; set; }
+    public string? BodyDocument { get; set; }
+    public string? ContextSnapshot { get; set; }
+    public DateTimeOffset? FinalizedAt { get; set; }
+    public DateTimeOffset? CancelledAt { get; set; }
+    public string? CancellationReason { get; set; }
+    public Guid? CancelledByUserId { get; set; }
+    public string? RendererVersion { get; set; }
+    public string? PdfSha256 { get; set; }
+    public string LegacyStatus { get; set; } = "NONE";
+    public bool LegacyReviewRequired { get; set; }
+}
+
+public sealed class LetterAuditEvent
+{
+    public Guid Id { get; set; } = Guid.NewGuid();
+    public Guid TenantId { get; set; }
+    public Guid LetterId { get; set; }
+    public Guid ActorUserId { get; set; }
+    public required string EventType { get; set; }
+    public DateTimeOffset OccurredAt { get; set; }
+    public string Details { get; set; } = "{}";
 }

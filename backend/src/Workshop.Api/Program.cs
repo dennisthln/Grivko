@@ -69,7 +69,10 @@ builder.Services.AddAuthentication(JwtBearerDefaults.AuthenticationScheme).AddJw
 builder.Services.AddAuthorization();
 builder.Services.AddControllers();
 builder.Services.ConfigureHttpJsonOptions(options =>
-    options.SerializerOptions.Converters.Add(new JsonStringEnumConverter()));
+{
+    options.SerializerOptions.Converters.Add(new JsonStringEnumConverter());
+    options.SerializerOptions.MaxDepth = 16;
+});
 builder.Services.AddSignalR();
 builder.Services.AddMediatR(configuration => configuration.RegisterServicesFromAssemblyContaining<Program>());
 var allowedOrigins = builder.Configuration.GetSection("Cors:Origins").Get<string[]>() ?? ["http://localhost:3000"];
@@ -225,6 +228,8 @@ internal static class DevelopmentSeed
         ("customers.manage", "Manage customers and vehicles"),
         ("billing.read", "View invoices, payments and invoice PDFs"),
         ("billing.manage", "Create, edit, finalize invoices and record payments"),
+        ("letters.read", "Read letters, catalog and final PDFs"),
+        ("letters.manage", "Create, edit, finalize and cancel letters"),
         ("tasks.manage", "Manage team tasks"),
         ("calendar.manage", "Manage workshop calendar"),
         ("calendar.read", "View workshop calendar"),

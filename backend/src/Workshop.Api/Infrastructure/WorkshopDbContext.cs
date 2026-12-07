@@ -56,6 +56,7 @@ public sealed class WorkshopDbContext(DbContextOptions<WorkshopDbContext> option
     public DbSet<ResourceBooking> ResourceBookings => Set<ResourceBooking>();
     public DbSet<LetterSettings> LetterSettings => Set<LetterSettings>();
     public DbSet<Letter> Letters => Set<Letter>();
+    public DbSet<LetterAuditEvent> LetterAuditEvents => Set<LetterAuditEvent>();
     public DbSet<DocumentRecord> Documents => Set<DocumentRecord>();
     public DbSet<DocumentIntegrationKey> DocumentIntegrationKeys => Set<DocumentIntegrationKey>();
 
@@ -125,7 +126,14 @@ public sealed class WorkshopDbContext(DbContextOptions<WorkshopDbContext> option
         {
             e.ToTable("letters"); e.HasKey(x => x.Id); e.HasIndex(x => new { x.TenantId, x.CreatedAt });
             e.Property(x => x.Title).HasMaxLength(240).IsRequired(); e.Property(x => x.Body).HasColumnType("text");
+            e.HasIndex(x => new { x.TenantId, x.Status, x.CreatedAt });
+            e.Property(x => x.Status).HasMaxLength(16).IsRequired(); e.Property(x => x.Version).IsConcurrencyToken();
+            e.Property(x => x.Template).HasMaxLength(40); e.Property(x => x.Layout).HasMaxLength(24);
+            e.Property(x => x.RecipientSnapshot).HasColumnType("jsonb"); e.Property(x => x.SenderSnapshot).HasColumnType("jsonb");
+            e.Property(x => x.BodyDocument).HasColumnType("jsonb"); e.Property(x => x.ContextSnapshot).HasColumnType("jsonb");
+            e.Property(x => x.CancellationReason).HasMaxLength(1000); e.Property(x => x.RendererVersion).HasMaxLength(80); e.Property(x => x.PdfSha256).HasMaxLength(64);
         });
+        modelBuilder.Entity<LetterAuditEvent>(e => { e.ToTable("letter_audit_events"); e.HasKey(x => x.Id); e.HasIndex(x => new { x.TenantId, x.LetterId, x.OccurredAt }); e.Property(x => x.EventType).HasMaxLength(32).IsRequired(); e.Property(x => x.Details).HasColumnType("jsonb").IsRequired(); });
         modelBuilder.Entity<DocumentRecord>(e =>
         {
             e.ToTable("documents"); e.HasKey(x => x.Id); e.HasIndex(x => new { x.TenantId, x.IsArchived, x.CreatedAt }); e.HasIndex(x => new { x.TenantId, x.LetterId }).IsUnique().HasFilter("\"LetterId\" IS NOT NULL");
