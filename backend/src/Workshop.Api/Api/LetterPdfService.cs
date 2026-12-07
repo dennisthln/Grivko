@@ -44,7 +44,7 @@ public static class LetterPdfService
                     {
                         if (block is ParagraphBlockDto p)
                         {
-                            var paragraph = p.Alignment == "CENTER" ? column.Item().AlignCenter() : p.Alignment == "RIGHT" ? column.Item().AlignRight() : column.Item();
+                            var paragraph = p.Alignment == TextAlignmentValue.CENTER ? column.Item().AlignCenter() : p.Alignment == TextAlignmentValue.RIGHT ? column.Item().AlignRight() : column.Item();
                             paragraph.Text(text => RenderRuns(text, p.Runs, values));
                         }
                         else if (block is ListBlockDto list)
@@ -95,9 +95,9 @@ public static class LetterPdfService
         foreach (var run in runs)
         {
             var span = text.Span(Resolve(run.Text, values));
-            if (run.Marks.Contains("BOLD")) span.Bold();
-            if (run.Marks.Contains("ITALIC")) span.Italic();
-            if (run.Marks.Contains("UNDERLINE")) span.Underline();
+            if (run.Marks.Contains(TextMarkValue.BOLD)) span.Bold();
+            if (run.Marks.Contains(TextMarkValue.ITALIC)) span.Italic();
+            if (run.Marks.Contains(TextMarkValue.UNDERLINE)) span.Underline();
         }
     }
 }
