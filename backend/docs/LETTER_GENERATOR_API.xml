@@ -1,0 +1,36 @@
+<?xml version="1.0"?>
+<doc>
+  <assembly><name>Workshop.Api</name></assembly>
+  <members>
+    <member name="T:Workshop.Api.Api.LetterEndpoints"><summary>Tenant-scoped Letter Generator REST endpoints.</summary></member>
+    <member name="T:Workshop.Api.Api.LetterContext"><summary>Supported placeholder contexts.</summary></member>
+    <member name="T:Workshop.Api.Api.LetterStatusValue"><summary>Draft and immutable final letter states.</summary></member>
+    <member name="T:Workshop.Api.Api.LetterTemplateValue"><summary>Allowlisted letter templates.</summary></member>
+    <member name="T:Workshop.Api.Api.LetterLayoutValue"><summary>Visible PDF layout variants.</summary></member>
+    <member name="T:Workshop.Api.Api.LegacyStatusValue"><summary>Legacy read-only review state.</summary></member>
+    <member name="T:Workshop.Api.Api.TextAlignmentValue"><summary>Paragraph alignment allowlist.</summary></member>
+    <member name="T:Workshop.Api.Api.TextMarkValue"><summary>Rich-text formatting allowlist.</summary></member>
+    <member name="T:Workshop.Api.Api.AddressDto"><summary>Recipient address. CountryCode is optional uppercase ISO-3166-1 alpha-2.</summary></member>
+    <member name="T:Workshop.Api.Api.SenderSnapshotDto"><summary>Sender snapshot. Sender countryCode is fixed to DE; any other request value is rejected.</summary></member>
+    <member name="T:Workshop.Api.Api.RichTextRunDto"><summary>Plain text and allowlisted formatting marks; never HTML.</summary></member>
+    <member name="T:Workshop.Api.Api.RichTextBlockDto"><summary>Polymorphic allowlisted rich-text block.</summary></member>
+    <member name="T:Workshop.Api.Api.ParagraphBlockDto"><summary>Paragraph with alignment and runs.</summary></member>
+    <member name="T:Workshop.Api.Api.ListBlockDto"><summary>Ordered or unordered list.</summary></member>
+    <member name="T:Workshop.Api.Api.RichTextDocumentDto"><summary>Versioned restricted rich-text body.</summary></member>
+    <member name="T:Workshop.Api.Api.LetterCreateRequest"><summary>Create draft request. Context IDs are tenant validated and sender countryCode must be DE.</summary></member>
+    <member name="T:Workshop.Api.Api.LetterUpdateRequest"><summary>Full draft replacement; expectedVersion must match If-Match.</summary></member>
+    <member name="T:Workshop.Api.Api.LetterSettingsRequest"><summary>Module settings request. Sender countryCode must be DE.</summary></member>
+    <member name="T:Workshop.Api.Api.LetterSettingsDto"><summary>Module state and sender defaults; response countryCode is DE.</summary></member>
+    <member name="T:Workshop.Api.Api.LetterDto"><summary>Letter details including readonly legacy flag and saved PDF integrity metadata.</summary></member>
+    <member name="T:Workshop.Api.Api.LetterListItemDto"><summary>Letter list row without document bytes.</summary></member>
+    <member name="T:Workshop.Api.Api.LetterListDto"><summary>Paginated tenant-scoped letter list.</summary></member>
+    <member name="T:Workshop.Api.Api.PlaceholderDescriptor"><summary>Allowlisted placeholder and valid contexts.</summary></member>
+    <member name="T:Workshop.Api.Api.LetterCatalogDto"><summary>Available templates, layouts, placeholders and statuses.</summary></member>
+    <member name="T:Workshop.Api.Api.PreviewRequest"><summary>Non-persisting preview request with expected draft version.</summary></member>
+    <member name="T:Workshop.Api.Api.FinalizeRequest"><summary>Finalization request with expected draft version.</summary></member>
+    <member name="T:Workshop.Api.Api.CancelRequest"><summary>Cancellation request with expected version and reason.</summary></member>
+    <member name="T:Workshop.Api.Api.LegacyAdoptionRequest"><summary>Explicit confirmation to copy legacy content into a new parent-linked draft.</summary></member>
+    <member name="T:Workshop.Api.Api.ApiErrorDto"><summary>Error shape with optional current version or missing placeholder token names.</summary></member>
+    <member name="M:Workshop.Api.Api.LetterPdfService.Render(Workshop.Api.Domain.Letter,Workshop.Api.Domain.LetterSettings,System.DateTimeOffset,System.String,System.String,Workshop.Api.Api.RichTextDocumentDto,System.Collections.Generic.IReadOnlyDictionary{System.String,System.String})"><summary>Renders the supplied snapshots, document date, layout, template and resolved values.</summary></member>
+  </members>
+</doc>

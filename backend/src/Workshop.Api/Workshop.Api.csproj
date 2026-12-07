@@ -11,8 +11,11 @@
     <PackageReference Include="Microsoft.AspNetCore.Authentication.JwtBearer" Version="10.0.0" />
     <PackageReference Include="Microsoft.EntityFrameworkCore.Design" Version="10.0.0"><PrivateAssets>all</PrivateAssets></PackageReference>
     <PackageReference Include="Microsoft.EntityFrameworkCore.Tools" Version="10.0.0"><PrivateAssets>all</PrivateAssets></PackageReference>
+    <!-- Pin the transitive design-time dependency to the maintained net10 patch line. -->
+    <PackageReference Include="System.Security.Cryptography.Pkcs" Version="10.0.15" PrivateAssets="all" ExcludeAssets="all" />
     <PackageReference Include="Npgsql.EntityFrameworkCore.PostgreSQL" Version="10.0.0" />
     <PackageReference Include="QuestPDF" Version="2025.7.4" />
     <PackageReference Include="Swashbuckle.AspNetCore" Version="9.0.6" />
+    <Content Include="../../docs/LETTER_GENERATOR_API.xml" Link="LETTER_GENERATOR_API.xml" CopyToOutputDirectory="PreserveNewest" />
   </ItemGroup>
 </Project>

@@ -69,7 +69,10 @@ builder.Services.AddAuthentication(JwtBearerDefaults.AuthenticationScheme).AddJw
 builder.Services.AddAuthorization();
 builder.Services.AddControllers();
 builder.Services.ConfigureHttpJsonOptions(options =>
-    options.SerializerOptions.Converters.Add(new JsonStringEnumConverter()));
+{
+    options.SerializerOptions.Converters.Add(new JsonStringEnumConverter());
+    options.SerializerOptions.MaxDepth = 16;
+});
 builder.Services.AddSignalR();
 builder.Services.AddMediatR(configuration => configuration.RegisterServicesFromAssemblyContaining<Program>());
 var allowedOrigins = builder.Configuration.GetSection("Cors:Origins").Get<string[]>() ?? ["http://localhost:3000"];
@@ -78,6 +81,8 @@ builder.Services.AddEndpointsApiExplorer();
 builder.Services.AddSwaggerGen(options =>
 {
     options.CustomSchemaIds(type => type.FullName?.Replace('+', '.') ?? type.Name);
+    var xmlPath = Path.Combine(AppContext.BaseDirectory, "LETTER_GENERATOR_API.xml");
+    if (File.Exists(xmlPath)) options.IncludeXmlComments(xmlPath, includeControllerXmlComments: true);
 });
 builder.Services.AddProblemDetails();
 
@@ -232,6 +237,8 @@ internal static class DevelopmentSeed
         ("billing.profile.manage", "Manage billing profile and tax settings"),
         ("billing.export", "Export invoice data"),
         ("billing.audit.read", "Read invoice audit events"),
+        ("letters.read", "Read letters, catalog and final PDFs"),
+        ("letters.manage", "Create, edit, finalize and cancel letters"),
         ("tasks.manage", "Manage team tasks"),
         ("calendar.manage", "Manage workshop calendar"),
         ("calendar.read", "View workshop calendar"),
