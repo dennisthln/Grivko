@@ -51,7 +51,7 @@ public static class LegacyInvoiceArchiveEndpoints
             if (lineReconciliationStatus is not null) query = query.Where(x => x.LineReconciliationStatus == lineReconciliationStatus);
 
             var total = await query.CountAsync(ct);
-            var rows = await query.OrderByDescending(x => x.InvoiceDate).ThenBy(x => x.Id)
+            var rows = await ReadRows(query).OrderByDescending(x => x.InvoiceDate).ThenBy(x => x.Id)
                 .Skip((currentPage - 1) * size).Take(size).ToListAsync(ct);
             var sourceStatusOptions = await db.LegacyInvoiceArchives.AsNoTracking().Where(x => x.TenantId == tenantId)
                 .Select(x => x.SourceStatus).Distinct().OrderBy(x => x).ToArrayAsync(ct);
@@ -65,7 +65,8 @@ public static class LegacyInvoiceArchiveEndpoints
         {
             if (!TryContext(tenantContext, out var tenantId, out var userId)) return Results.Unauthorized();
             if (!await CanReadAsync(db, tenantId, userId, ct)) return Results.Forbid();
-            var item = await db.LegacyInvoiceArchives.AsNoTracking().SingleOrDefaultAsync(x => x.TenantId == tenantId && x.Id == id, ct);
+            var item = await ReadRows(db.LegacyInvoiceArchives.AsNoTracking().Where(x => x.TenantId == tenantId && x.Id == id))
+                .SingleOrDefaultAsync(ct);
             if (item is null) return Results.NotFound();
             return Results.Ok(Detail(item));
         })
@@ -105,16 +106,22 @@ public static class LegacyInvoiceArchiveEndpoints
         db.Memberships.AsNoTracking().AnyAsync(m => m.TenantId == tenantId && m.UserId == userId && m.IsActive
             && m.Roles.Any(r => r.Name == "Owner / Administrator" || r.Permissions.Any(p => p.Code == "billing.read")), ct);
 
-    private static LegacyInvoiceListItem ListItem(LegacyInvoiceArchive row)
+    private static IQueryable<LegacyInvoiceArchiveReadRow> ReadRows(IQueryable<LegacyInvoiceArchive> query) => query.Select(row => new LegacyInvoiceArchiveReadRow(
+        row.Id, row.InvoiceNumber, row.InvoiceDate, row.SourceStatus, row.Currency, row.SourceTotalLexical,
+        row.CustomerSnapshotJson, row.InvoiceLinesSnapshotJson, row.SourcePaymentSnapshotJson,
+        row.LineReconciliationStatus, row.SourceValidationFlagsJson, row.PdfMatchStatus,
+        row.PdfSha256 != null && (row.PdfMatchStatus == "matched_single_content" || row.PdfMatchStatus == "matched_duplicate_content")));
+
+    private static LegacyInvoiceListItem ListItem(LegacyInvoiceArchiveReadRow row)
     {
         var customer = row.CustomerSnapshotJson.RootElement;
         var payment = row.SourcePaymentSnapshotJson?.RootElement;
         return new(row.Id, row.InvoiceNumber, row.InvoiceDate, row.SourceStatus, row.Currency, row.SourceTotalLexical,
             Customer(customer), Payment(payment), row.PdfMatchStatus, row.LineReconciliationStatus,
-            row.SourceValidationFlagsJson.RootElement, row.PdfBytes is { Length: > 0 } && row.PdfSha256 is not null);
+            row.SourceValidationFlagsJson.RootElement, row.HasPdf);
     }
 
-    private static LegacyInvoiceDetailResponse Detail(LegacyInvoiceArchive row)
+    private static LegacyInvoiceDetailResponse Detail(LegacyInvoiceArchiveReadRow row)
     {
         var item = ListItem(row);
         return new(item.Id, item.InvoiceNumber, item.InvoiceDate, item.SourceStatus, item.Currency, item.TotalAmountRaw,
@@ -149,6 +156,10 @@ public static class LegacyInvoiceArchiveEndpoints
 }
 
 public sealed record LegacyInvoiceListResponse(LegacyInvoiceListItem[] Items, int Total, int Page, int PageSize, string[] SourceStatusOptions);
+internal sealed record LegacyInvoiceArchiveReadRow(Guid Id, string? InvoiceNumber, DateTime InvoiceDate, string SourceStatus,
+    string? Currency, string SourceTotalLexical, JsonDocument CustomerSnapshotJson, JsonDocument InvoiceLinesSnapshotJson,
+    JsonDocument? SourcePaymentSnapshotJson, string LineReconciliationStatus, JsonDocument SourceValidationFlagsJson,
+    string PdfMatchStatus, bool HasPdf);
 public sealed record LegacyInvoiceListItem(Guid Id, string? InvoiceNumber, DateTime InvoiceDate, string SourceStatus,
     string? Currency, string TotalAmountRaw, LegacyInvoiceCustomerSnapshot CustomerSnapshot,
     LegacyInvoicePaymentSnapshot? SourcePaymentSnapshot, string PdfMatchStatus, string LineReconciliationStatus,
