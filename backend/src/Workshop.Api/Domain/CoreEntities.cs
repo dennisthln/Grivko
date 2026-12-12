@@ -656,6 +656,7 @@ public sealed class TaskAssignment : TenantEntity
     public Guid TaskId { get; set; }
     public Guid EmployeeId { get; set; }
     public WorkTask? Task { get; set; }
+    public Employee? Employee { get; set; }
 }
 
 public sealed class Appointment : TenantEntity

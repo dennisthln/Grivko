@@ -34,7 +34,7 @@ public sealed class StartWorkSessionHandler(WorkshopDbContext db, ITenantContext
             if (task is null) return CommandResult<WorkSessionResponse>.NotFound("task_not_found");
             if (task.ServiceJobId is Guid serviceJobId)
             {
-                if (!await db.ServiceJobs.AnyAsync(x => x.Id == serviceJobId && x.TenantId == tenantId && x.Status is not (ServiceJobStatus.Completed or ServiceJobStatus.Cancelled), ct)) return CommandResult<WorkSessionResponse>.Conflict("service_job_closed");
+                if (!await db.ServiceJobs.AnyAsync(x => x.Id == serviceJobId && x.TenantId == tenantId && x.Status != ServiceJobStatus.Completed && x.Status != ServiceJobStatus.Cancelled, ct)) return CommandResult<WorkSessionResponse>.Conflict("service_job_closed");
                 if (!await db.TaskAssignments.AnyAsync(x => x.TenantId == tenantId && x.TaskId == taskId && x.EmployeeId == employee.Id, ct) && !await db.ServiceJobAssignments.AnyAsync(x => x.TenantId == tenantId && x.ServiceJobId == serviceJobId && x.EmployeeId == employee.Id, ct)) return new(403, default, "task_not_assigned");
             }
         }

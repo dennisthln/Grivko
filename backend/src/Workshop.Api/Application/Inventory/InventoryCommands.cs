@@ -137,11 +137,20 @@ public sealed class ReservePartHandler(WorkshopDbContext db, ITenantContext tena
         if (reservation.Status == PartReservationStatus.Reserved) stock!.ReservedQuantity += command.Quantity;
         else
         {
-            var task = new WorkTask { TenantId = tenantId, Title = $"Fehlteil beschaffen: {product.Name}", Description = $"Für {order.OrderNumber} werden {command.Quantity:0.###} {product.Unit} benötigt.", Status = DomainTaskStatus.Blocked, Priority = order.Priority, EstimatedMinutes = 15, CreatedByUserId = tenant.UserId ?? Guid.Empty, WorkOrderId = order.Id, VehicleId = order.VehicleId, CustomerId = order.CustomerId };
+            var task = new WorkTask { TenantId = tenantId, Title = $"Fehlteil beschaffen: {product.Name}", Description = $"Für {order.OrderNumber} werden {command.Quantity:0.###} {product.Unit} benötigt.", Status = DomainTaskStatus.Blocked, Priority = MapPriority(order.Priority), EstimatedMinutes = 15, CreatedByUserId = tenant.UserId ?? Guid.Empty, WorkOrderId = order.Id, VehicleId = order.VehicleId, CustomerId = order.CustomerId };
             db.Tasks.Add(task); reservation.ShortageTaskId = task.Id;
             db.WorkOrderActivities.Add(new WorkOrderActivity { TenantId = tenantId, WorkOrderId = order.Id, ActivityType = "part_shortage_created", Message = $"Fehlteil-Aufgabe erstellt: {product.Name} ({command.Quantity:0.###} {product.Unit})", CreatedByUserId = tenant.UserId });
         }
         await db.SaveChangesAsync(ct); await transaction.CommitAsync(ct);
         return CommandResult<PartReservationResponse>.Success(new(reservation.Id, reservation.WorkOrderId, reservation.ProductId, reservation.Quantity, reservation.Status, reservation.ShortageTaskId), 201);
     }
+
+    private static WorkPriority MapPriority(WorkOrderPriority priority) => priority switch
+    {
+        WorkOrderPriority.Low => WorkPriority.Low,
+        WorkOrderPriority.Normal => WorkPriority.Normal,
+        WorkOrderPriority.High => WorkPriority.High,
+        WorkOrderPriority.Urgent => WorkPriority.Urgent,
+        _ => throw new ArgumentOutOfRangeException(nameof(priority), priority, "Unknown work order priority.")
+    };
 }

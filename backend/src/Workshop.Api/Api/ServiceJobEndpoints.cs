@@ -1,5 +1,6 @@
 using MediatR;
 using Microsoft.EntityFrameworkCore;
+using Workshop.Api.Application.WorkExecution;
 using Workshop.Api.Domain;
 using Workshop.Api.Infrastructure;
 
@@ -90,7 +91,7 @@ public static class ServiceJobEndpoints
         {
             if (!await Allowed(db, tenant, "service-jobs.manage", ct)) return Results.Forbid();
             if (tenant.TenantId is not Guid tenantId) return Results.Unauthorized();
-            if (!await db.ServiceJobs.AnyAsync(x => x.Id == id && x.TenantId == tenantId && x.Status is not (ServiceJobStatus.Completed or ServiceJobStatus.Cancelled), ct)) return Error(404, "service_job_not_found");
+            if (!await db.ServiceJobs.AnyAsync(x => x.Id == id && x.TenantId == tenantId && x.Status != ServiceJobStatus.Completed && x.Status != ServiceJobStatus.Cancelled, ct)) return Error(404, "service_job_not_found");
             if (!await db.Employees.AnyAsync(x => x.Id == request.EmployeeId && x.TenantId == tenantId && x.Status == EmploymentStatus.Active, ct)) return Error(404, "employee_not_found");
             if (!await db.ServiceJobAssignments.AnyAsync(x => x.TenantId == tenantId && x.ServiceJobId == id && x.EmployeeId == request.EmployeeId, ct))
             {
@@ -116,7 +117,7 @@ public static class ServiceJobEndpoints
             if (!await Allowed(db, tenant, "service-jobs.manage", ct)) return Results.Forbid();
             if (tenant.TenantId is not Guid tenantId) return Results.Unauthorized();
             if (string.IsNullOrWhiteSpace(request.Title) || request.Title.Trim().Length > 200 || (request.Description?.Length ?? 0) > 4000 || request.EstimatedMinutes is < 0 or > 100000 || !Enum.IsDefined(request.Priority)) return Error(400, "invalid_service_job_task");
-            var job = await db.ServiceJobs.SingleOrDefaultAsync(x => x.Id == id && x.TenantId == tenantId && x.Status is not (ServiceJobStatus.Completed or ServiceJobStatus.Cancelled), ct);
+            var job = await db.ServiceJobs.SingleOrDefaultAsync(x => x.Id == id && x.TenantId == tenantId && x.Status != ServiceJobStatus.Completed && x.Status != ServiceJobStatus.Cancelled, ct);
             if (job is null) return Error(404, "service_job_not_found");
             var result = await sender.Send(new CreateTaskCommand(request.Title, request.Description, request.Priority, request.DueAt, request.EstimatedMinutes, request.EmployeeId, job.CustomerId, null, null, job.Id), ct);
             return result.StatusCode switch { 201 => Results.Created($"/api/v1/tasks/{result.Value!.Id}", result.Value), 403 => Results.Forbid(), 404 => Error(404, result.Code ?? "resource_not_found"), 409 => Error(409, result.Code ?? "service_job_closed"), _ => Error(400, result.Code ?? "invalid_service_job_task") };
