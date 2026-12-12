@@ -1,5 +1,17 @@
 # Implementation roadmap
 
+## First — modularization discovery and contracts
+
+Do this before extracting features or changing core database tables:
+
+1. Inventory current screens, API routes, entities, permissions, and background jobs. Mark each as shared core, workshop module, or infrastructure, and record its dependencies.
+2. Agree on a small domain glossary for shared concepts: customer, service location/site, asset, job/work item, task, appointment, staff member, time entry, document, and billing record. Map current terms such as vehicle and workshop order to explicit workshop-module concepts.
+3. Define a tenant-scoped module catalog and activation contract. Specify module IDs, dependencies, permissions, navigation contributions, and server-side enforcement. Do not equate a single industry selection with module activation; a business may need several modules.
+4. Choose one thin end-to-end pilot that works without a vehicle or workshop order. Validate it with a cleaning or electrical service scenario using synthetic data.
+5. Only after the pilot validates the shared contract, plan additive schema and API migrations to generalize the most tightly coupled records. Preserve existing workshop behavior during the transition.
+
+The first technical discovery target is the current `WorkOrder`/`Vehicle` relationship: workshop orders currently require a vehicle, which is the main blocker to modeling service work for other industries. Do not remove that requirement from existing workshop flows until a generalized work model and compatibility path are designed.
+
 ## Phase 1 — foundation
 
 Repository, Docker, configuration, API error contract, health checks, tenant-aware identity, JWT login, roles/permissions, OpenAPI, Nuxt shell, Flutter shell, and CI checks.
