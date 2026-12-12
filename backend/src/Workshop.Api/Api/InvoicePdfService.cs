@@ -11,11 +11,11 @@ public sealed record InvoicePdfSettlementLine(string AdvanceInvoiceNumber, strin
 
 public static class InvoicePdfService
 {
-    private const string RendererVersion = "QuestPDF-2025.7.4";
+    private const string RendererVersion = "QuestPDF-2025.7.4+workshop-logo-v1";
 
     public static byte[] Render(Invoice invoice) => Render(invoice, invoice.TemplateKey ?? "Classic", invoice.Status == InvoiceStatus.Draft);
 
-    public static byte[] Render(Invoice invoice, string templateKey, bool preview, IReadOnlyList<InvoicePdfSettlementLine>? settlements = null, decimal? remainingDue = null)
+    public static byte[] Render(Invoice invoice, string templateKey, bool preview, IReadOnlyList<InvoicePdfSettlementLine>? settlements = null, decimal? remainingDue = null, byte[]? workshopLogoBytes = null)
     {
         if (templateKey is not ("Classic" or "Compact" or "Workshop")) throw new ArgumentOutOfRangeException(nameof(templateKey));
         QuestPDF.Settings.License = LicenseType.Community;
@@ -30,8 +30,16 @@ public static class InvoicePdfService
             page.Size(PageSizes.A4); page.Margin(margin); page.DefaultTextStyle(x => x.FontSize(templateKey == "Compact" ? 8 : 9));
             page.Header().Column(header =>
             {
-                header.Item().Text(Text(seller, "sellerLegalName", "SellerLegalName") ?? "").FontSize(11).Bold().FontColor(primary);
-                header.Item().Text(JoinAddress(seller)).FontSize(8);
+                header.Item().Row(row =>
+                {
+                    if (workshopLogoBytes is { Length: > 0 })
+                        row.ConstantItem(110).Height(46).AlignMiddle().Image(workshopLogoBytes).FitArea();
+                    row.RelativeItem().Column(sellerHeader =>
+                    {
+                        sellerHeader.Item().Text(SellerLegalName(seller) ?? "").FontSize(11).Bold().FontColor(primary);
+                        sellerHeader.Item().Text(JoinAddress(seller)).FontSize(8);
+                    });
+                });
                 header.Item().PaddingTop(10).Row(row =>
                 {
                     row.RelativeItem().Column(c => { c.Item().Text(DocumentTitle(invoice.Kind)).FontSize(templateKey == "Compact" ? 17 : 21).Bold(); c.Item().Text(preview ? "ENTWURF / NICHT FINAL" : invoice.InvoiceNumber ?? "").Bold().FontColor(preview ? Colors.Red.Medium : primary); });
@@ -42,7 +50,7 @@ public static class InvoicePdfService
             page.Content().PaddingTop(18).Column(column =>
             {
                 column.Spacing(templateKey == "Compact" ? 7 : 11);
-                column.Item().Row(row => { row.RelativeItem().Element(c => Card(c, "RECHNUNGSAUSSTELLER", Text(seller, "sellerLegalName", "SellerLegalName"), JoinAddress(seller), TaxIdLine(seller))); row.RelativeItem().Element(c => Card(c, "RECHNUNGSEMPFÄNGER", Text(recipient, "legalName", "LegalName") ?? RecipientName(recipient), JoinAddress(recipient), Text(recipient, "email", "Email"), Text(recipient, "phone", "Phone"))); });
+                column.Item().Row(row => { row.RelativeItem().Element(c => Card(c, "RECHNUNGSAUSSTELLER", SellerLegalName(seller), JoinAddress(seller), TaxIdLine(seller))); row.RelativeItem().Element(c => Card(c, "RECHNUNGSEMPFÄNGER", Text(recipient, "legalName", "LegalName") ?? RecipientName(recipient), JoinAddress(recipient), Text(recipient, "email", "Email"), Text(recipient, "phone", "Phone"))); });
                 column.Item().Text("LEISTUNGEN UND POSITIONEN").Bold().FontColor(primary);
                 column.Item().Table(table =>
                 {
@@ -94,7 +102,7 @@ public static class InvoicePdfService
             });
             page.Footer().AlignCenter().Column(footer =>
             {
-                footer.Item().Text(Text(seller, "sellerLegalName", "SellerLegalName") ?? "").FontSize(7).FontColor(Colors.Grey.Medium);
+                footer.Item().Text(SellerLegalName(seller) ?? "").FontSize(7).FontColor(Colors.Grey.Medium);
                 footer.Item().Text(t => { t.Span(preview ? "VORSCHAU · NICHT FINAL · " : "").Bold().FontColor(preview ? Colors.Red.Medium : Colors.Grey.Medium); t.Span($"{RendererVersion} · Seite ").FontSize(7).FontColor(Colors.Grey.Medium); t.CurrentPageNumber().FontSize(7).FontColor(Colors.Grey.Medium); });
             });
         })).GeneratePdf(stream);
@@ -105,6 +113,7 @@ public static class InvoicePdfService
     private static IContainer BodyCell(IContainer c) => c.BorderBottom(0.5f).BorderColor(Colors.Grey.Lighten2).PaddingVertical(5).PaddingHorizontal(3);
     private static void Card(IContainer container, string heading, params string?[] lines) => container.Background(Colors.Grey.Lighten4).Padding(9).Column(c => { c.Item().Text(heading).FontSize(8).Bold(); foreach (var line in lines.Where(x => !string.IsNullOrWhiteSpace(x))) c.Item().Text(line!); });
     private static string DocumentTitle(string? kind) => kind switch { "Advance" => "ANZAHLUNGSRECHNUNG", "Final" => "SCHLUSSRECHNUNG", "Correction" => "RECHNUNGSBERICHTIGUNG", "CreditNote" => "GUTSCHRIFT / PREISMINDERUNG", "DebitNote" => "NACHBELASTUNG", _ => "RECHNUNG" };
+    private static string? SellerLegalName(JsonElement? seller) => Text(seller, "sellerLegalName", "SellerLegalName", "sellerName", "SellerName");
     private static string Direction(string? kind) => kind == "CreditNote" ? "−" : kind == "DebitNote" ? "+" : "";
     private static string TaxLabel(InvoiceItem item) => item.TaxRate is null ? item.TaxCategory ?? "" : $"{item.TaxCategory} {item.TaxRate:0.##}%";
     private static string Money(decimal amount) => amount.ToString("N2", CultureInfo.GetCultureInfo("de-DE"));

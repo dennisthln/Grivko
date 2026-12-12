@@ -24,6 +24,8 @@ builder.Services.AddScoped<ITenantContext, TenantContext>();
 builder.Services.AddDbContext<WorkshopDbContext>(options =>
     options.UseNpgsql(builder.Configuration.GetConnectionString("Database") ?? "Host=localhost;Database=workshop;Username=workshop;Password=change-me-in-development"));
 builder.Services.AddSingleton<FirmwareStorageService>();
+builder.Services.AddSingleton<WorkshopBrandingStorageService>();
+builder.Services.AddHostedService<WorkshopBrandingCleanupService>();
 builder.Services.AddHttpClient<GroqTranscriptionService>(client =>
 {
     client.BaseAddress = new Uri(builder.Configuration["AI:Groq:BaseUrl"] ?? "https://api.groq.com");
@@ -51,7 +53,11 @@ builder.Services.AddHttpClient("PaddleOcr", client =>
     client.Timeout = TimeSpan.FromSeconds(75);
 });
 builder.Services.AddScoped<TimeClockProvisioningService>();
-builder.Services.AddRateLimiter(options => options.AddPolicy("timeclock", context => RateLimitPartition.GetFixedWindowLimiter(context.Connection.RemoteIpAddress?.ToString() ?? "unknown", _ => new FixedWindowRateLimiterOptions { PermitLimit = 120, Window = TimeSpan.FromMinutes(1), QueueLimit = 0 })));
+builder.Services.AddRateLimiter(options =>
+{
+    options.AddPolicy("timeclock", context => RateLimitPartition.GetFixedWindowLimiter(context.Connection.RemoteIpAddress?.ToString() ?? "unknown", _ => new FixedWindowRateLimiterOptions { PermitLimit = 120, Window = TimeSpan.FromMinutes(1), QueueLimit = 0 }));
+    options.AddPolicy("workshop-registration", context => RateLimitPartition.GetFixedWindowLimiter(context.Connection.RemoteIpAddress?.ToString() ?? "missing-remote-ip", _ => new FixedWindowRateLimiterOptions { PermitLimit = 5, Window = TimeSpan.FromHours(1), QueueLimit = 0, AutoReplenishment = true }));
+});
 
 var jwt = builder.Configuration.GetSection("Jwt");
 var signingKey = jwt["SigningKey"] ?? throw new InvalidOperationException("Jwt:SigningKey is required");
@@ -112,6 +118,7 @@ app.MapGet("/api/v1/health", () => Results.Ok(new { status = "ok", timestamp = D
     .WithTags("System").AllowAnonymous();
 app.MapMobileVersionEndpoints();
 app.MapVehicleIntakeAiEndpoints();
+app.MapWorkshopRegistrationEndpoints();
 app.MapPost("/api/v1/auth/login", async (LoginRequest request, WorkshopDbContext db, IConfiguration configuration, CancellationToken ct) =>
 {
     var user = await db.Users.AsNoTracking().SingleOrDefaultAsync(x => x.Email == request.Email.Trim().ToLowerInvariant() && x.IsActive, ct);
@@ -196,6 +203,7 @@ app.MapPut("/api/v1/account/password", async (ChangePasswordRequest request, Htt
     return Results.NoContent();
 }).RequireAuthorization().WithTags("Identity");
 app.MapCoreEndpoints();
+app.MapWorkshopProfileEndpoints();
 app.MapLetterEndpoints();
 app.MapLegacyInvoiceArchiveEndpoints();
 app.MapDocumentsEndpoints();

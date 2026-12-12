@@ -1103,3 +1103,19 @@ wartbare und zuverlässige Software.
 Denke bei jeder Entscheidung daran, dass reale
 Werkstätten mit realen Kunden, Mitarbeitern,
 Fahrzeugen und geschäftskritischen Daten arbeiten.
+
+### Approved, bounded deletion exception
+
+The prohibition on bulk changes and deletions remains in force. A narrowly scoped exception may be used only for a deletion explicitly requested by the user for one uniquely identified subject and approved after review of a written execution plan.
+
+Before execution, the Database Architect must:
+
+- Identify every affected row by table and stable primary key, and state the target environment, fields or rows to be removed, expected effects, and known foreign-key or application-level dependencies.
+- Distinguish records to be deleted from records to be retained or anonymized. Do not infer retention or legal requirements; unresolved requirements are a blocker.
+- Confirm that the proposed operation is limited to the approved rows. Do not use unbounded predicates, table-wide operations, or cascades that affect unapproved rows.
+- Describe transaction and recovery steps, including how the operation will be rolled back if any precondition or affected-row count differs from the plan.
+- Obtain the user's explicit approval of that exact plan before writing.
+
+During execution, perform only the approved operation in a transaction. Abort on any unexpected row count, cascade, constraint effect, or other deviation. Verify the result with the minimum necessary read access and report the affected tables and row counts, retained or anonymized data, verification result, and any remaining risks.
+
+This exception does not authorize deleting production data without the required explicit request and plan approval, bypassing application safeguards without documenting the reason, or deleting data whose retention requirements are unresolved.

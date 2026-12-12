@@ -33,6 +33,7 @@ services:
       Jwt__Audience: ${JWT_AUDIENCE:-workshop-clients}
       Jwt__SigningKey: ${JWT_SIGNING_KEY:-replace-with-at-least-32-random-characters}
       Firmware__StoragePath: ${FIRMWARE_STORAGE_PATH:-/app/storage/firmware}
+      WorkshopBranding__StoragePath: ${WORKSHOP_BRANDING_STORAGE_PATH:-/app/storage/workshop-branding}
       TimeClock__BootstrapKey: ${TIME_CLOCK_BOOTSTRAP_KEY:-change-me-timeclock-bootstrap-key}
       DataProtection__KeyRingPath: ${DATA_PROTECTION_KEY_RING_PATH:-/app/storage/timeclock-keys}
       MobileApp__LatestVersion: ${MOBILE_APP_LATEST_VERSION:-0.1.0}
@@ -48,7 +49,7 @@ services:
       AI__DeepSeek__Model: ${AI_DEEPSEEK_MODEL:-deepseek-chat}
       OCR__BaseUrl: ${OCR_BASE_URL:-http://ocr:8081}
     ports: ["127.0.0.1:${API_PORT:-49231}:8080"]
-    volumes: ["firmware-data:/app/storage/firmware", "timeclock-keys:/app/storage/timeclock-keys"]
+    volumes: ["firmware-data:/app/storage/firmware", "workshop-branding-data:/app/storage/workshop-branding", "timeclock-keys:/app/storage/timeclock-keys"]
     cpus: "0.5"
     mem_limit: 512m
     depends_on:
@@ -81,6 +82,7 @@ volumes:
   postgres-data:
   redis-data:
   firmware-data:
+  workshop-branding-data:
   timeclock-keys:
 
 networks:

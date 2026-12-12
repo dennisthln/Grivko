@@ -23,6 +23,27 @@ public sealed class Location
     public Tenant? Tenant { get; set; }
 }
 
+public sealed class WorkshopBranding
+{
+    public Guid TenantId { get; set; }
+    public required string RelativePath { get; set; }
+    public required string ContentType { get; set; }
+    public long SizeBytes { get; set; }
+    public required string Sha256 { get; set; }
+    public int Width { get; set; }
+    public int Height { get; set; }
+    public DateTimeOffset UpdatedAt { get; set; } = DateTimeOffset.UtcNow;
+    public Tenant? Tenant { get; set; }
+}
+
+public sealed class WorkshopBrandingCleanup
+{
+    public Guid Id { get; set; } = Guid.NewGuid();
+    public Guid TenantId { get; set; }
+    public required string RelativePath { get; set; }
+    public DateTimeOffset CreatedAt { get; set; } = DateTimeOffset.UtcNow;
+}
+
 public sealed class User
 {
     public Guid Id { get; set; } = Guid.NewGuid();

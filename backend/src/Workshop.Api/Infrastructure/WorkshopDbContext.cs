@@ -7,6 +7,8 @@ public sealed class WorkshopDbContext(DbContextOptions<WorkshopDbContext> option
 {
     public DbSet<Tenant> Tenants => Set<Tenant>();
     public DbSet<Location> Locations => Set<Location>();
+    public DbSet<WorkshopBranding> WorkshopBrandings => Set<WorkshopBranding>();
+    public DbSet<WorkshopBrandingCleanup> WorkshopBrandingCleanups => Set<WorkshopBrandingCleanup>();
     public DbSet<User> Users => Set<User>();
     public DbSet<RefreshToken> RefreshTokens => Set<RefreshToken>();
     public DbSet<Membership> Memberships => Set<Membership>();
@@ -86,6 +88,31 @@ public sealed class WorkshopDbContext(DbContextOptions<WorkshopDbContext> option
             e.HasKey(x => x.Id);
             e.HasIndex(x => new { x.TenantId, x.Name }).IsUnique();
             e.HasOne(x => x.Tenant).WithMany(x => x.Locations).HasForeignKey(x => x.TenantId).OnDelete(DeleteBehavior.Restrict);
+        });
+        modelBuilder.Entity<WorkshopBranding>(e =>
+        {
+            e.ToTable("workshop_branding", table =>
+            {
+                table.HasCheckConstraint("CK_workshop_branding_relative_path", "\"RelativePath\" ~ '^[0-9a-f]{32}/[0-9a-f]{32}[.](png|jpg)$'");
+                table.HasCheckConstraint("CK_workshop_branding_logo_size", "\"SizeBytes\" BETWEEN 1 AND 524288");
+                table.HasCheckConstraint("CK_workshop_branding_content_type", "\"ContentType\" IN ('image/png', 'image/jpeg')");
+                table.HasCheckConstraint("CK_workshop_branding_sha256", "\"Sha256\" ~ '^[0-9a-f]{64}$'");
+                table.HasCheckConstraint("CK_workshop_branding_dimensions", "\"Width\" BETWEEN 1 AND 4096 AND \"Height\" BETWEEN 1 AND 4096 AND (\"Width\"::bigint * \"Height\") <= 8388608");
+            });
+            e.HasKey(x => x.TenantId);
+            e.Property(x => x.RelativePath).HasMaxLength(80).IsRequired();
+            e.Property(x => x.ContentType).HasMaxLength(32).IsRequired();
+            e.Property(x => x.Sha256).HasMaxLength(64).IsRequired();
+            e.HasOne(x => x.Tenant).WithMany().HasForeignKey(x => x.TenantId).OnDelete(DeleteBehavior.Restrict);
+        });
+        modelBuilder.Entity<WorkshopBrandingCleanup>(e =>
+        {
+            e.ToTable("workshop_branding_cleanup", table =>
+                table.HasCheckConstraint("CK_workshop_branding_cleanup_relative_path", "\"RelativePath\" ~ '^[0-9a-f]{32}/[0-9a-f]{32}[.](png|jpg)$'"));
+            e.HasKey(x => x.Id);
+            e.Property(x => x.RelativePath).HasMaxLength(80).IsRequired();
+            e.HasIndex(x => new { x.TenantId, x.RelativePath }).IsUnique();
+            e.HasOne<Tenant>().WithMany().HasForeignKey(x => x.TenantId).OnDelete(DeleteBehavior.Restrict);
         });
         modelBuilder.Entity<User>(e =>
         {

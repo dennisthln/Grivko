@@ -40,7 +40,7 @@ public static class InvoiceControlEndpoints
 {
     private const decimal MaximumAmount = 9999999999.99m;
     private const string PolicyVersion = "DE-R1-2026.1";
-    private const string PdfGeneratorVersion = "QuestPDF-2025.7.4";
+    private const string PdfGeneratorVersion = "QuestPDF-2025.7.4+workshop-logo-v1";
     private const string XmlGeneratorVersion = "Mustangproject-2.26.0";
     private const string XmlRulesetVersion = "EN16931-CII-1.3.16";
     private static readonly JsonSerializerOptions WebJson = new(JsonSerializerDefaults.Web);
@@ -176,7 +176,7 @@ public static class InvoiceControlEndpoints
         }, ct);
     }
 
-    private static async Task<IResult> PreviewInvoice(Guid id, InvoicePreviewRequest request, ITenantContext tenant, WorkshopDbContext db, CancellationToken ct)
+    private static async Task<IResult> PreviewInvoice(Guid id, InvoicePreviewRequest request, ITenantContext tenant, WorkshopDbContext db, WorkshopBrandingStorageService storage, CancellationToken ct)
     {
         if (!await Can(tenant, db, "billing.read", ct)) return Results.Forbid();
         if (tenant.TenantId is not Guid tid) return Results.Unauthorized();
@@ -192,11 +192,17 @@ public static class InvoiceControlEndpoints
         }
         var pdfSettlements = await LoadPdfSettlements(db, tid, id, ct);
         var dueAfterAllocations = Math.Max(0, invoice.GrossTotal - invoice.PaidTotal - pdfSettlements.Sum(x => x.Gross));
-        try { var bytes = InvoicePdfService.Render(invoice, template, true, pdfSettlements, dueAfterAllocations); return Results.File(bytes, "application/pdf", "entwurf.pdf"); }
+        try
+        {
+            var workshopLogo = await LoadWorkshopLogo(db, storage, tid, ct);
+            var bytes = InvoicePdfService.Render(invoice, template, true, pdfSettlements, dueAfterAllocations, workshopLogo?.Bytes);
+            return Results.File(bytes, "application/pdf", "entwurf.pdf");
+        }
+        catch (WorkshopLogoStorageException) { return Problem(503, "WORKSHOP_LOGO_STORAGE_UNAVAILABLE"); }
         catch { return Problem(503, "ARTIFACT_STORAGE_UNAVAILABLE"); }
     }
 
-    private static async Task<IResult> FinalizeInvoice(Guid id, InvoiceFinalizeRequest request, HttpRequest http, ITenantContext tenant, WorkshopDbContext db, CancellationToken ct)
+    private static async Task<IResult> FinalizeInvoice(Guid id, InvoiceFinalizeRequest request, HttpRequest http, ITenantContext tenant, WorkshopDbContext db, WorkshopBrandingStorageService storage, CancellationToken ct)
     {
         if (!await CanAny(tenant, db, ct, "billing.finalize", "billing.manage")) return Results.Forbid();
         if (tenant.TenantId is not Guid tid || tenant.UserId is not Guid userId) return Results.Unauthorized();
@@ -215,17 +221,20 @@ public static class InvoiceControlEndpoints
             if (invoice.Currency != "EUR" || invoice.Kind is null || invoice.TemplateKey is null || invoice.Items.Count == 0 || (invoice.ServiceDate is null) == (invoice.ServicePeriodStart is null || invoice.ServicePeriodEnd is null)) return new IdemResult(422, new { code = "INVOICE_REQUIRED_FIELD_MISSING" });
             var taxValidation = ValidateLinesForProfile(invoice.Items.ToList(), profile);
             if (taxValidation is not null) return new IdemResult(422, new { code = taxValidation });
+            WorkshopLogoAsset? workshopLogo;
+            try { workshopLogo = await LoadWorkshopLogo(db, storage, tid, ct); }
+            catch (WorkshopLogoStorageException) { return new IdemResult(503, new { code = "WORKSHOP_LOGO_STORAGE_UNAVAILABLE" }); }
             var before = InvoiceHash(invoice); Recalculate(invoice); await db.InvoiceTaxSummaries.Where(x => x.TenantId == tid && x.InvoiceId == id).ExecuteDeleteAsync(ct); await ReplaceTaxSummaries(db, invoice, ct);
             var now = DateTimeOffset.UtcNow; var year = now.UtcDateTime.Year;
             var maxNumber = await db.Invoices.Where(x => x.TenantId == tid && x.Status == InvoiceStatus.Finalized && x.InvoiceNumber != null && x.InvoiceNumber.StartsWith($"INV-{year}-")).Select(x => x.InvoiceNumber!).ToListAsync(ct);
             var prior = maxNumber.Select(x => int.TryParse(x.AsSpan($"INV-{year}-".Length), out var n) ? n : 0).DefaultIfEmpty().Max();
             var number = (await db.Database.SqlQuery<int>($"INSERT INTO invoice_number_counters (\"TenantId\",\"Year\",\"LastNumber\") VALUES ({tid},{year},{prior + 1}) ON CONFLICT (\"TenantId\",\"Year\") DO UPDATE SET \"LastNumber\"=GREATEST(invoice_number_counters.\"LastNumber\",{prior})+1 RETURNING \"LastNumber\" AS \"Value\"").ToListAsync(ct)).Single();
-            invoice.InvoiceNumber = $"INV-{year}-{number:0000}"; invoice.SellerSnapshotJson = JsonSerializer.Serialize(ToProfile(profile), WebJson); invoice.RecipientSnapshotJson = JsonSerializer.Serialize(recipient, WebJson); invoice.TaxProfileSnapshotJson = JsonSerializer.Serialize(new { profile.TaxRegime, profile.EffectiveFrom, profile.TaxPolicyVersion, profile.SmallBusinessWording, roundingPolicy = "PerLineNetThenTax-AwayFromZero-v1" }, WebJson);
+            invoice.InvoiceNumber = $"INV-{year}-{number:0000}"; invoice.SellerSnapshotJson = SellerSnapshotJson(profile, workshopLogo); invoice.RecipientSnapshotJson = JsonSerializer.Serialize(recipient, WebJson); invoice.TaxProfileSnapshotJson = JsonSerializer.Serialize(new { profile.TaxRegime, profile.EffectiveFrom, profile.TaxPolicyVersion, profile.SmallBusinessWording, roundingPolicy = "PerLineNetThenTax-AwayFromZero-v1" }, WebJson);
             invoice.TemplateVersion = TemplateVersion(invoice.TemplateKey); invoice.RenderVersion = RenderVersion(invoice.TemplateKey); invoice.FinalizedByUserId = userId; invoice.FinalizedAt = now; invoice.Status = InvoiceStatus.Finalized; invoice.RowVersion++; invoice.UpdatedAt = now;
             byte[] pdf;
             var pdfSettlements = await LoadPdfSettlements(db, tid, id, ct);
             var dueAfterAllocations = Math.Max(0, invoice.GrossTotal - invoice.PaidTotal - pdfSettlements.Sum(x => x.Gross));
-            try { pdf = InvoicePdfService.Render(invoice, invoice.TemplateKey, false, pdfSettlements, dueAfterAllocations); } catch { return new IdemResult(503, new { code = "ARTIFACT_STORAGE_UNAVAILABLE" }); }
+            try { pdf = InvoicePdfService.Render(invoice, invoice.TemplateKey, false, pdfSettlements, dueAfterAllocations, workshopLogo?.Bytes); } catch { return new IdemResult(503, new { code = "ARTIFACT_STORAGE_UNAVAILABLE" }); }
             if (pdf.Length is 0 or > 10485760) return new IdemResult(503, new { code = "ARTIFACT_STORAGE_UNAVAILABLE" });
             db.InvoiceArtifacts.Add(Artifact(tid, invoice.Id, "Pdf", pdf, "application/pdf", PdfGeneratorVersion, invoice.TemplateVersion, null, null, null));
             AddAudit(db, tid, userId, "invoice.finalized", "Invoice", id, before, InvoiceHash(invoice), ["InvoiceNumber", "Snapshots", "Totals", "TemplateKey", "TemplateVersion", "FinalizedAt"]);
@@ -520,10 +529,42 @@ public static class InvoiceControlEndpoints
     private static string IdempotencyKey(HttpRequest request) => request.Headers.TryGetValue("Idempotency-Key", out var key) ? key.ToString() : "";
     private static string? NormalizeFormat(string format) => format.Equals("Pdf", StringComparison.OrdinalIgnoreCase) ? "Pdf" : format.Equals("En16931CiiXml", StringComparison.OrdinalIgnoreCase) || format.Equals("en16931-cii-xml", StringComparison.OrdinalIgnoreCase) ? "En16931CiiXml" : null;
     private static string TemplateVersion(string? key) => Templates.Single(x => x.Key == key).RenderVersion;
-    private static string RenderVersion(string? key) => $"QuestPDF-2025.7.4/{TemplateVersion(key)}";
+    private static string RenderVersion(string? key) => $"QuestPDF-2025.7.4+workshop-logo-v1/{TemplateVersion(key)}";
     private static string Sha(byte[] bytes) => Convert.ToHexStringLower(SHA256.HashData(bytes));
     private static string HashJson(object value) => Sha(JsonSerializer.SerializeToUtf8Bytes(value, WebJson));
-    private static string InvoiceHash(Invoice invoice) => HashJson(new { invoice.Id, invoice.Kind, invoice.CustomerId, invoice.WorkOrderId, invoice.ServiceDate, invoice.ServicePeriodStart, invoice.ServicePeriodEnd, invoice.TemplateKey, invoice.Notes, invoice.NetTotal, invoice.TaxTotal, invoice.GrossTotal, lines = invoice.Items.Select(x => new { x.Description, x.Quantity, x.UnitPriceNet, x.DiscountKind, x.DiscountValue, x.DiscountAmount, x.TaxCategory, x.TaxRate, x.TaxReason }) });
+    private static string InvoiceHash(Invoice invoice) => HashJson(new { invoice.Id, invoice.Kind, invoice.CustomerId, invoice.WorkOrderId, invoice.ServiceDate, invoice.ServicePeriodStart, invoice.ServicePeriodEnd, invoice.TemplateKey, invoice.Notes, invoice.SellerSnapshotJson, invoice.RecipientSnapshotJson, invoice.TaxProfileSnapshotJson, invoice.NetTotal, invoice.TaxTotal, invoice.GrossTotal, lines = invoice.Items.Select(x => new { x.Description, x.Quantity, x.UnitPriceNet, x.DiscountKind, x.DiscountValue, x.DiscountAmount, x.TaxCategory, x.TaxRate, x.TaxReason }) });
+
+    private static async Task<WorkshopLogoAsset?> LoadWorkshopLogo(WorkshopDbContext db, WorkshopBrandingStorageService storage, Guid tenantId, CancellationToken ct)
+    {
+        var metadata = await db.WorkshopBrandings.AsNoTracking().SingleOrDefaultAsync(x => x.TenantId == tenantId, ct);
+        return metadata is null ? null : await storage.ReadAsync(metadata, ct);
+    }
+
+    private static string SellerSnapshotJson(BillingProfile profile, WorkshopLogoAsset? logo)
+    {
+        var seller = ToProfile(profile);
+        return JsonSerializer.Serialize(new
+        {
+            seller.SellerName,
+            seller.Street,
+            seller.PostalCode,
+            seller.City,
+            seller.CountryCode,
+            seller.TaxNumber,
+            seller.VatId,
+            seller.TaxRegime,
+            seller.EffectiveDate,
+            seller.TaxPolicyVersion,
+            seller.SmallBusinessWording,
+            workshopLogo = logo is null ? null : new
+            {
+                logo.ContentType,
+                logo.Width,
+                logo.Height,
+                sha256 = logo.Sha256
+            }
+        }, WebJson);
+    }
     private static string Csv(string? value) => "\"" + (value ?? "").Replace("\"", "\"\"") + "\"";
     private static IResult Problem(int status, string code) => Results.Json(new { type = "about:blank", title = code, status, code, traceId = Activity.Current?.Id }, statusCode: status, options: WebJson);
     private static BillingProfileDto ToProfile(BillingProfile profile) => new(profile.SellerLegalName, profile.Street, profile.PostalCode, profile.City, profile.CountryCode, profile.TaxNumber, profile.VatId, profile.TaxRegime, profile.EffectiveFrom, profile.TaxPolicyVersion, profile.SmallBusinessWording);
