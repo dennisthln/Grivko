@@ -8,6 +8,7 @@ CREATE TABLE IF NOT EXISTS offers (
   "NetTotal" numeric(12,2) NOT NULL CHECK ("NetTotal" >= 0), "TaxTotal" numeric(12,2) NOT NULL CHECK ("TaxTotal" >= 0),
   "GrossTotal" numeric(12,2) NOT NULL CHECK ("GrossTotal" >= 0), "Version" bigint NOT NULL CHECK ("Version" > 0),
   "CreatedAt" timestamptz NOT NULL, "UpdatedAt" timestamptz NOT NULL, "FinalizedAt" timestamptz NULL, "FinalizedByUserId" uuid NULL,
+  CONSTRAINT "AK_offers_TenantId_Id" UNIQUE ("TenantId","Id"),
   CONSTRAINT "FK_offers_customers_tenant" FOREIGN KEY ("TenantId","CustomerId") REFERENCES customers("TenantId","Id") ON DELETE RESTRICT,
   CONSTRAINT "FK_offers_work_orders_tenant" FOREIGN KEY ("TenantId","WorkOrderId") REFERENCES work_orders("TenantId","Id") ON DELETE RESTRICT,
   CONSTRAINT "CK_offers_validity" CHECK ("ValidUntil" >= "OfferDate"),
