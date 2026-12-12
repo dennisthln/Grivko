@@ -17,6 +17,7 @@ const searchResults = reactive({
 })
 
 const expandedGroups = reactive<Record<string, boolean>>({
+  Betrieb: true,
   Werkstatt: true,
   'Kunden & Fahrzeuge': true,
   Team: false,
@@ -26,22 +27,29 @@ const expandedGroups = reactive<Record<string, boolean>>({
 
 const groups = [
   {
+    label: 'Betrieb',
+    icon: 'work-orders',
+    links: [
+      { label: 'Einsätze', to: '/service-jobs', icon: 'calendar' },
+      { label: 'Kalender', to: '/calendar', icon: 'calendar' },
+      { label: 'Aufgaben', to: '/tasks', icon: 'tasks' },
+    ],
+  },
+  {
     label: 'Werkstatt',
     icon: 'work-orders',
     links: [
-      { label: 'Arbeitsaufträge', to: '/work-orders', icon: 'work-orders' },
-      { label: 'Kalender', to: '/calendar', icon: 'calendar' },
-      { label: 'Aufgaben', to: '/tasks', icon: 'tasks' },
+      { label: 'Werkstattaufträge', to: '/work-orders', icon: 'work-orders' },
+      { label: 'Fahrzeuge', to: '/vehicles', icon: 'vehicles' },
       { label: 'Qualitätskontrolle', to: '/quality-control', icon: 'quality' },
       { label: 'Ressourcen', to: '/resources', icon: 'resources' },
     ],
   },
   {
-    label: 'Kunden & Fahrzeuge',
+    label: 'Kunden',
     icon: 'customers',
     links: [
       { label: 'Kunden', to: '/customers', icon: 'customers' },
-      { label: 'Fahrzeuge', to: '/vehicles', icon: 'vehicles' },
     ],
   },
   {
@@ -89,7 +97,7 @@ const visibleGroups = computed(() => {
     .map(group => ({
       ...group,
       links: group.links.filter(link =>
-        ['/work-orders', '/calendar', '/tasks', '/quality-control', '/resources', '/customers', '/vehicles', '/notifications', '/leave', '/letters', '/documents'].includes(link.to)
+        ['/service-jobs', '/work-orders', '/calendar', '/tasks', '/quality-control', '/resources', '/customers', '/vehicles', '/notifications', '/leave', '/letters', '/documents'].includes(link.to)
       ),
     }))
     .filter(group => group.links.length > 0)
@@ -207,7 +215,7 @@ const userInitials = computed(() => {
             </svg>
           </div>
           <div class="brand-text">
-            <span class="brand-title">Werkstatt<span class="brand-accent">OS</span></span>
+            <span class="brand-title">Grivko</span>
             <span class="brand-tag">PRO WORKSHOP</span>
           </div>
         </NuxtLink>
@@ -281,7 +289,7 @@ const userInitials = computed(() => {
           </div>
           <div class="user-info">
             <span class="user-name">{{ auth.me?.displayName || 'Administrator' }}</span>
-            <span class="user-role">{{ auth.isAdmin ? 'Werkstattleiter' : 'Mitarbeiter' }}</span>
+            <span class="user-role">{{ auth.isAdmin ? 'Administrator' : 'Mitarbeiter' }}</span>
           </div>
           <button
             class="logout-btn"
@@ -309,7 +317,7 @@ const userInitials = computed(() => {
           </button>
 
           <div class="topbar-breadcrumb">
-            <span class="breadcrumb-kicker">WerkstattOS</span>
+            <span class="breadcrumb-kicker">Grivko</span>
             <span class="breadcrumb-sep">/</span>
             <span class="breadcrumb-active">{{ auth.isAdmin ? 'Backoffice' : 'Mitarbeiterbereich' }}</span>
           </div>
@@ -376,12 +384,12 @@ const userInitials = computed(() => {
             <!-- Empty query hint -->
             <div v-if="!searchQuery.trim()" class="spotlight-hint">
               <UiIcon name="wrench" :size="20" />
-              <p>Suche nach <strong>Kunden</strong>, <strong>Fahrzeugen</strong> oder <strong>Aufträgen</strong> in deiner Werkstatt.</p>
+              <p>Suche nach <strong>Kunden</strong>, <strong>Anlagen</strong> oder <strong>Aufträgen</strong> in deinem Betrieb.</p>
             </div>
 
             <!-- Loading state -->
             <div v-else-if="searchLoading" class="spotlight-empty">
-              <span>Suche in der Werkstattdatenbank läuft…</span>
+              <span>Suche in den Betriebsdaten läuft…</span>
             </div>
 
             <!-- No results -->

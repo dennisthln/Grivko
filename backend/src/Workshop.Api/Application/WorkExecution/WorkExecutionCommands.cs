@@ -28,7 +28,16 @@ public sealed class StartWorkSessionHandler(WorkshopDbContext db, ITenantContext
             if (command.WorkOrderId is not Guid operationOrderId || operation.WorkOrderId != operationOrderId) return CommandResult<WorkSessionResponse>.BadRequest("operation_work_order_mismatch");
             if (!await db.OperationAssignments.AnyAsync(x => x.OperationId == operationId && x.EmployeeId == employee.Id && x.TenantId == tenantId, ct)) return new(403, default, "operation_not_assigned");
         }
-        if (command.TaskId is Guid taskId && !await db.Tasks.AnyAsync(x => x.Id == taskId && x.TenantId == tenantId, ct)) return CommandResult<WorkSessionResponse>.NotFound("task_not_found");
+        if (command.TaskId is Guid taskId)
+        {
+            var task = await db.Tasks.SingleOrDefaultAsync(x => x.Id == taskId && x.TenantId == tenantId, ct);
+            if (task is null) return CommandResult<WorkSessionResponse>.NotFound("task_not_found");
+            if (task.ServiceJobId is Guid serviceJobId)
+            {
+                if (!await db.ServiceJobs.AnyAsync(x => x.Id == serviceJobId && x.TenantId == tenantId && x.Status is not (ServiceJobStatus.Completed or ServiceJobStatus.Cancelled), ct)) return CommandResult<WorkSessionResponse>.Conflict("service_job_closed");
+                if (!await db.TaskAssignments.AnyAsync(x => x.TenantId == tenantId && x.TaskId == taskId && x.EmployeeId == employee.Id, ct) && !await db.ServiceJobAssignments.AnyAsync(x => x.TenantId == tenantId && x.ServiceJobId == serviceJobId && x.EmployeeId == employee.Id, ct)) return new(403, default, "task_not_assigned");
+            }
+        }
         var now = DateTimeOffset.UtcNow;
         var session = new WorkSession { TenantId = tenantId, EmployeeId = employee.Id, WorkOrderId = command.WorkOrderId, OperationId = command.OperationId, TaskId = command.TaskId, StartedAt = now, Billable = command.Billable, Description = command.Description?.Trim() };
         db.WorkSessions.Add(session); await db.SaveChangesAsync(ct);
@@ -84,7 +93,7 @@ public sealed record WorkSessionResponse(Guid Id, Guid? WorkOrderId, Guid? Opera
     public static WorkSessionResponse From(WorkSession session, DateTimeOffset now) => new(session.Id, session.WorkOrderId, session.OperationId, session.TaskId, session.Status, session.AccumulatedSeconds + (session.Status == WorkSessionStatus.Active ? Math.Max(0, (int)(now - session.StartedAt).TotalSeconds) : 0), session.Billable);
 }
 
-public sealed record CreateTaskCommand(string Title, string? Description, WorkOrderPriority Priority, DateTimeOffset? DueAt, int EstimatedMinutes, Guid? EmployeeId, Guid? CustomerId, Guid? VehicleId, Guid? WorkOrderId) : IRequest<CommandResult<TaskResponse>>;
+public sealed record CreateTaskCommand(string Title, string? Description, WorkPriority Priority, DateTimeOffset? DueAt, int EstimatedMinutes, Guid? EmployeeId, Guid? CustomerId, Guid? VehicleId, Guid? WorkOrderId, Guid? ServiceJobId = null) : IRequest<CommandResult<TaskResponse>>;
 public sealed record ChangeTaskStatusCommand(Guid TaskId, DomainTaskStatus Status) : IRequest<CommandResult<TaskResponse>>;
 
 public sealed class CreateTaskHandler(WorkshopDbContext db, ITenantContext tenant) : IRequestHandler<CreateTaskCommand, CommandResult<TaskResponse>>
@@ -94,7 +103,16 @@ public sealed class CreateTaskHandler(WorkshopDbContext db, ITenantContext tenan
         if (tenant.TenantId is not Guid tenantId || tenant.UserId is not Guid userId || string.IsNullOrWhiteSpace(command.Title)) return CommandResult<TaskResponse>.BadRequest("task_title_required");
         Employee? employee = null;
         if (command.EmployeeId is Guid employeeId) { employee = await db.Employees.SingleOrDefaultAsync(x => x.Id == employeeId && x.TenantId == tenantId && x.Status == EmploymentStatus.Active, ct); if (employee is null) return CommandResult<TaskResponse>.NotFound("employee_not_found"); }
-        var task = new WorkTask { TenantId = tenantId, Title = command.Title.Trim(), Description = command.Description, Priority = command.Priority, DueAt = command.DueAt, EstimatedMinutes = Math.Max(0, command.EstimatedMinutes), CreatedByUserId = userId, WorkOrderId = command.WorkOrderId, CustomerId = command.CustomerId, VehicleId = command.VehicleId };
+        ServiceJob? serviceJob = null;
+        if (command.ServiceJobId is Guid serviceJobId)
+        {
+            serviceJob = await db.ServiceJobs.SingleOrDefaultAsync(x => x.Id == serviceJobId && x.TenantId == tenantId, ct);
+            if (serviceJob is null) return CommandResult<TaskResponse>.NotFound("service_job_not_found");
+            if (serviceJob.Status is ServiceJobStatus.Completed or ServiceJobStatus.Cancelled) return CommandResult<TaskResponse>.Conflict("service_job_closed");
+            if (command.WorkOrderId is not null || command.VehicleId is not null || command.CustomerId is not null && command.CustomerId != serviceJob.CustomerId) return CommandResult<TaskResponse>.BadRequest("service_job_context_mismatch");
+            if (employee is not null && !await db.ServiceJobAssignments.AnyAsync(x => x.TenantId == tenantId && x.ServiceJobId == serviceJobId && x.EmployeeId == employee.Id, ct)) return new(403, default, "employee_not_assigned_to_service_job");
+        }
+        var task = new WorkTask { TenantId = tenantId, Title = command.Title.Trim(), Description = command.Description, Priority = command.Priority, DueAt = command.DueAt, EstimatedMinutes = Math.Max(0, command.EstimatedMinutes), CreatedByUserId = userId, WorkOrderId = command.WorkOrderId, CustomerId = serviceJob?.CustomerId ?? command.CustomerId, VehicleId = command.VehicleId, ServiceJobId = command.ServiceJobId };
         db.Tasks.Add(task);
         if (employee is not null) { db.TaskAssignments.Add(new TaskAssignment { TenantId = tenantId, TaskId = task.Id, EmployeeId = employee.Id }); db.Notifications.Add(new Notification { TenantId = tenantId, UserId = employee.UserId, Type = NotificationType.Task, Title = "Neue Aufgabe", Message = $"Dir wurde die Aufgabe '{task.Title}' zugewiesen.", Link = "/tasks" }); }
         await db.SaveChangesAsync(ct); return CommandResult<TaskResponse>.Success(new(task.Id, task.Title, task.Description, task.Status, task.Priority, task.DueAt, task.EstimatedMinutes), 201);
@@ -115,8 +133,9 @@ public sealed class ChangeTaskStatusHandler(WorkshopDbContext db, ITenantContext
             {
                 var directlyAssigned = await db.TaskAssignments.AnyAsync(x => x.TenantId == tenantId && x.TaskId == task.Id && x.EmployeeId == employee.Id, ct);
                 var assignedToOrder = task.WorkOrderId is Guid orderId && await db.WorkOrderAssignments.AnyAsync(x => x.TenantId == tenantId && x.WorkOrderId == orderId && x.EmployeeId == employee.Id, ct);
-                var openForAnyEmployee = task.WorkOrderId is null && !await db.TaskAssignments.AnyAsync(x => x.TenantId == tenantId && x.TaskId == task.Id, ct);
-                if (!directlyAssigned && !assignedToOrder && !openForAnyEmployee) return new(403, default, "task_not_assigned");
+                var assignedToServiceJob = task.ServiceJobId is Guid serviceJobId && await db.ServiceJobAssignments.AnyAsync(x => x.TenantId == tenantId && x.ServiceJobId == serviceJobId && x.EmployeeId == employee.Id, ct);
+                var openForAnyEmployee = task.WorkOrderId is null && task.ServiceJobId is null && !await db.TaskAssignments.AnyAsync(x => x.TenantId == tenantId && x.TaskId == task.Id, ct);
+                if (!directlyAssigned && !assignedToOrder && !assignedToServiceJob && !openForAnyEmployee) return new(403, default, "task_not_assigned");
             }
         }
         task.Status = command.Status; task.CompletedAt = command.Status == DomainTaskStatus.Completed ? DateTimeOffset.UtcNow : null; await db.SaveChangesAsync(ct);
@@ -124,7 +143,7 @@ public sealed class ChangeTaskStatusHandler(WorkshopDbContext db, ITenantContext
     }
 }
 
-public sealed record TaskResponse(Guid Id, string Title, string? Description, DomainTaskStatus Status, WorkOrderPriority Priority, DateTimeOffset? DueAt, int EstimatedMinutes);
+public sealed record TaskResponse(Guid Id, string Title, string? Description, DomainTaskStatus Status, WorkPriority Priority, DateTimeOffset? DueAt, int EstimatedMinutes);
 
 public sealed record CreateAppointmentCommand(Guid LocationId, Guid? CustomerId, Guid? VehicleId, Guid? WorkOrderId, Guid? EmployeeId, string EventType, string Title, DateTimeOffset StartsAt, DateTimeOffset EndsAt, string? Description) : IRequest<CommandResult<AppointmentResponse>>;
 

@@ -32,6 +32,9 @@ public sealed class WorkshopDbContext(DbContextOptions<WorkshopDbContext> option
     public DbSet<CustomerContact> CustomerContacts => Set<CustomerContact>();
     public DbSet<Vehicle> Vehicles => Set<Vehicle>();
     public DbSet<VehicleOwnership> VehicleOwnerships => Set<VehicleOwnership>();
+    public DbSet<ServiceSite> ServiceSites => Set<ServiceSite>();
+    public DbSet<ServiceJob> ServiceJobs => Set<ServiceJob>();
+    public DbSet<ServiceJobAssignment> ServiceJobAssignments => Set<ServiceJobAssignment>();
     public DbSet<WorkOrder> WorkOrders => Set<WorkOrder>();
     public DbSet<WorkOrderAssignment> WorkOrderAssignments => Set<WorkOrderAssignment>();
     public DbSet<WorkOrderOperation> WorkOrderOperations => Set<WorkOrderOperation>();
@@ -212,6 +215,7 @@ public sealed class WorkshopDbContext(DbContextOptions<WorkshopDbContext> option
         modelBuilder.Entity<Employee>(e =>
         {
             e.ToTable("employees"); e.HasKey(x => x.Id); e.HasIndex(x => new { x.TenantId, x.EmployeeNumber }).IsUnique();
+            e.HasAlternateKey(x => new { x.TenantId, x.Id });
             e.HasIndex(x => new { x.TenantId, x.LastName, x.FirstName }); e.Property(x => x.WeeklyTargetHours).HasPrecision(5, 2); e.Property(x => x.WorkScheduleHours).HasPrecision(6, 2);
             e.HasOne<User>().WithMany().HasForeignKey(x => x.UserId).OnDelete(DeleteBehavior.Restrict);
             e.HasOne(x => x.Location).WithMany().HasForeignKey(x => x.LocationId).OnDelete(DeleteBehavior.SetNull);
@@ -271,6 +275,39 @@ public sealed class WorkshopDbContext(DbContextOptions<WorkshopDbContext> option
             e.ToTable("vehicle_ownerships"); e.HasKey(x => x.Id); e.HasIndex(x => new { x.TenantId, x.VehicleId, x.StartedOn });
             e.HasOne(x => x.Vehicle).WithMany(x => x.Ownerships).HasForeignKey(x => x.VehicleId).OnDelete(DeleteBehavior.Restrict);
             e.HasOne(x => x.Customer).WithMany(x => x.VehicleOwnerships).HasForeignKey(x => x.CustomerId).OnDelete(DeleteBehavior.Restrict);
+        });
+        modelBuilder.Entity<ServiceSite>(e =>
+        {
+            e.ToTable("service_sites"); e.HasKey(x => x.Id);
+            e.HasAlternateKey(x => new { x.TenantId, x.Id });
+            e.HasAlternateKey(x => new { x.TenantId, x.CustomerId, x.Id });
+            e.HasIndex(x => new { x.TenantId, x.CustomerId, x.Name });
+            e.Property(x => x.Name).HasMaxLength(160).IsRequired();
+            e.Property(x => x.Street).HasMaxLength(240);
+            e.Property(x => x.PostalCode).HasMaxLength(32);
+            e.Property(x => x.City).HasMaxLength(160);
+            e.Property(x => x.AccessNotes).HasMaxLength(2000);
+            e.HasOne(x => x.Customer).WithMany().HasForeignKey(x => new { x.TenantId, x.CustomerId }).HasPrincipalKey(x => new { x.TenantId, x.Id }).OnDelete(DeleteBehavior.Restrict);
+        });
+        modelBuilder.Entity<ServiceJob>(e =>
+        {
+            e.ToTable("service_jobs"); e.HasKey(x => x.Id);
+            e.HasAlternateKey(x => new { x.TenantId, x.Id });
+            e.HasIndex(x => new { x.TenantId, x.Status, x.ScheduledStart });
+            e.HasIndex(x => new { x.TenantId, x.CustomerId, x.CreatedAt });
+            e.Property(x => x.Title).HasMaxLength(200).IsRequired();
+            e.Property(x => x.Description).HasMaxLength(4000);
+            e.Property(x => x.Status).HasConversion<int>();
+            e.Property(x => x.Priority).HasConversion<int>();
+            e.HasOne(x => x.Customer).WithMany().HasForeignKey(x => new { x.TenantId, x.CustomerId }).HasPrincipalKey(x => new { x.TenantId, x.Id }).OnDelete(DeleteBehavior.Restrict);
+            e.HasOne(x => x.ServiceSite).WithMany(x => x.Jobs).HasForeignKey(x => new { x.TenantId, x.CustomerId, x.ServiceSiteId }).HasPrincipalKey(x => new { x.TenantId, x.CustomerId, x.Id }).OnDelete(DeleteBehavior.Restrict);
+        });
+        modelBuilder.Entity<ServiceJobAssignment>(e =>
+        {
+            e.ToTable("service_job_assignments"); e.HasKey(x => x.Id);
+            e.HasIndex(x => new { x.TenantId, x.ServiceJobId, x.EmployeeId }).IsUnique();
+            e.HasOne(x => x.ServiceJob).WithMany(x => x.Assignments).HasForeignKey(x => new { x.TenantId, x.ServiceJobId }).HasPrincipalKey(x => new { x.TenantId, x.Id }).OnDelete(DeleteBehavior.Cascade);
+            e.HasOne(x => x.Employee).WithMany().HasForeignKey(x => new { x.TenantId, x.EmployeeId }).HasPrincipalKey(x => new { x.TenantId, x.Id }).OnDelete(DeleteBehavior.Restrict);
         });
         modelBuilder.Entity<WorkOrder>(e =>
         {
@@ -384,7 +421,7 @@ public sealed class WorkshopDbContext(DbContextOptions<WorkshopDbContext> option
         modelBuilder.Entity<VehicleReception>(e => { e.ToTable("vehicle_receptions"); e.HasKey(x => x.Id); e.HasIndex(x => new { x.TenantId, x.WorkOrderId }).IsUnique(); e.HasOne(x => x.WorkOrder).WithOne(x => x.Reception).HasForeignKey<VehicleReception>(x => x.WorkOrderId).OnDelete(DeleteBehavior.Cascade); });
         modelBuilder.Entity<OperationAssignment>(e => { e.ToTable("operation_assignments"); e.HasKey(x => x.Id); e.HasIndex(x => new { x.TenantId, x.OperationId, x.EmployeeId }).IsUnique(); });
         modelBuilder.Entity<WorkSession>(e => { e.ToTable("work_sessions"); e.HasKey(x => x.Id); e.HasIndex(x => new { x.TenantId, x.EmployeeId, x.Status }); e.HasOne(x => x.Employee).WithMany().HasForeignKey(x => x.EmployeeId).OnDelete(DeleteBehavior.Restrict); });
-        modelBuilder.Entity<WorkTask>(e => { e.ToTable("tasks"); e.HasKey(x => x.Id); e.HasIndex(x => new { x.TenantId, x.Status, x.DueAt }); });
+        modelBuilder.Entity<WorkTask>(e => { e.ToTable("tasks"); e.HasKey(x => x.Id); e.HasIndex(x => new { x.TenantId, x.Status, x.DueAt }); e.HasOne(x => x.ServiceJob).WithMany(x => x.Tasks).HasForeignKey(x => new { x.TenantId, x.ServiceJobId }).HasPrincipalKey(x => new { x.TenantId, x.Id }).OnDelete(DeleteBehavior.Restrict); });
         modelBuilder.Entity<TaskAssignment>(e => { e.ToTable("task_assignments"); e.HasKey(x => x.Id); e.HasIndex(x => new { x.TenantId, x.TaskId, x.EmployeeId }).IsUnique(); });
         modelBuilder.Entity<Appointment>(e => { e.ToTable("appointments"); e.HasKey(x => x.Id); e.HasIndex(x => new { x.TenantId, x.StartsAt, x.EndsAt }); });
         modelBuilder.Entity<WorkshopResource>(e => { e.ToTable("workshop_resources"); e.HasKey(x => x.Id); e.HasIndex(x => new { x.TenantId, x.LocationId, x.Name }).IsUnique(); e.HasOne(x => x.Location).WithMany().HasForeignKey(x => x.LocationId).OnDelete(DeleteBehavior.Restrict); e.Property(x => x.Name).HasMaxLength(160).IsRequired(); });

@@ -8,6 +8,8 @@ public enum AttendanceAdjustmentStatus { Pending, Approved, Rejected }
 public enum TimeClockSyncStatus { Accepted, Duplicate, Rejected, Conflict, Resolved }
 public enum WorkOrderStatus { Draft, Scheduled, VehicleExpected, VehicleReceived, WaitingForDiagnosis, WaitingForCustomerApproval, WaitingForParts, ReadyForWork, InProgress, QualityControl, ReadyForPickup, Completed, Cancelled }
 public enum WorkOrderPriority { Low, Normal, High, Urgent }
+public enum WorkPriority { Low, Normal, High, Urgent }
+public enum ServiceJobStatus { Draft, Planned, InProgress, Completed, Cancelled }
 public enum OperationStatus { Planned, InProgress, Paused, Completed, Cancelled }
 public enum WorkSessionStatus { Active, Paused, Completed, Corrected }
 public enum TaskStatus { Open, Planned, InProgress, Blocked, Completed, Cancelled }
@@ -295,6 +297,45 @@ public sealed class VehicleOwnership : TenantEntity
     public DateOnly? EndedOn { get; set; }
     public Vehicle? Vehicle { get; set; }
     public Customer? Customer { get; set; }
+}
+
+public sealed class ServiceSite : TenantEntity
+{
+    public Guid CustomerId { get; set; }
+    public required string Name { get; set; }
+    public string? Street { get; set; }
+    public string? PostalCode { get; set; }
+    public string? City { get; set; }
+    public string? AccessNotes { get; set; }
+    public bool IsActive { get; set; } = true;
+    public Customer? Customer { get; set; }
+    public ICollection<ServiceJob> Jobs { get; set; } = [];
+}
+
+public sealed class ServiceJob : TenantEntity
+{
+    public Guid CustomerId { get; set; }
+    public Guid ServiceSiteId { get; set; }
+    public required string Title { get; set; }
+    public string? Description { get; set; }
+    public ServiceJobStatus Status { get; set; } = ServiceJobStatus.Draft;
+    public WorkPriority Priority { get; set; } = WorkPriority.Normal;
+    public DateTimeOffset? ScheduledStart { get; set; }
+    public DateTimeOffset? ScheduledEnd { get; set; }
+    public int EstimatedMinutes { get; set; }
+    public Guid CreatedByUserId { get; set; }
+    public Customer? Customer { get; set; }
+    public ServiceSite? ServiceSite { get; set; }
+    public ICollection<ServiceJobAssignment> Assignments { get; set; } = [];
+    public ICollection<WorkTask> Tasks { get; set; } = [];
+}
+
+public sealed class ServiceJobAssignment : TenantEntity
+{
+    public Guid ServiceJobId { get; set; }
+    public Guid EmployeeId { get; set; }
+    public ServiceJob? ServiceJob { get; set; }
+    public Employee? Employee { get; set; }
 }
 
 public sealed class WorkOrder : TenantEntity
@@ -597,15 +638,17 @@ public sealed class WorkTask : TenantEntity
     public required string Title { get; set; }
     public string? Description { get; set; }
     public TaskStatus Status { get; set; } = TaskStatus.Open;
-    public WorkOrderPriority Priority { get; set; } = WorkOrderPriority.Normal;
+    public WorkPriority Priority { get; set; } = WorkPriority.Normal;
     public DateTimeOffset? DueAt { get; set; }
     public int EstimatedMinutes { get; set; }
     public Guid CreatedByUserId { get; set; }
     public Guid? CustomerId { get; set; }
     public Guid? VehicleId { get; set; }
     public Guid? WorkOrderId { get; set; }
+    public Guid? ServiceJobId { get; set; }
     public DateTimeOffset? CompletedAt { get; set; }
     public ICollection<TaskAssignment> Assignments { get; set; } = [];
+    public ServiceJob? ServiceJob { get; set; }
 }
 
 public sealed class TaskAssignment : TenantEntity

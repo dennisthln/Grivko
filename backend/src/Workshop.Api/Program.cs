@@ -207,6 +207,7 @@ app.MapWorkshopProfileEndpoints();
 app.MapLetterEndpoints();
 app.MapLegacyInvoiceArchiveEndpoints();
 app.MapDocumentsEndpoints();
+app.MapServiceJobEndpoints();
 
 static async Task<Workshop.Api.Domain.User?> CurrentUserAsync(HttpContext http, WorkshopDbContext db, CancellationToken ct)
 {
@@ -254,7 +255,9 @@ internal static class DevelopmentSeed
         ("attendance.self", "Use personal attendance clock"),
         ("work-orders.self", "View assigned workshop orders"),
         ("tasks.self", "View assigned tasks"),
-        ("work-sessions.self", "Track personal work sessions")
+        ("work-sessions.self", "Track personal work sessions"),
+        ("service-jobs.read", "View customer service jobs and service sites"),
+        ("service-jobs.manage", "Manage customer service jobs, service sites, tasks and assignments")
     ];
 
     public static async Task EnsurePermissionsAsync(WorkshopDbContext db, CancellationToken ct)

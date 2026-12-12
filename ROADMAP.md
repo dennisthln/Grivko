@@ -1,14 +1,16 @@
 # Implementation roadmap
 
-## First — modularization discovery and contracts
+## First — modularization discovery and contracts (inventory completed)
 
 Do this before extracting features or changing core database tables:
 
-1. Inventory current screens, API routes, entities, permissions, and background jobs. Mark each as shared core, workshop module, or infrastructure, and record its dependencies.
-2. Agree on a small domain glossary for shared concepts: customer, service location/site, asset, job/work item, task, appointment, staff member, time entry, document, and billing record. Map current terms such as vehicle and workshop order to explicit workshop-module concepts.
+1. **Done:** Inventory current screens, API routes, entities, permissions, and infrastructure. See [MODULE_INVENTORY.md](docs/MODULE_INVENTORY.md) for classifications, dependency map, and blockers.
+2. **Done:** Agree on shared terms and pilot relationships. See [DOMAIN_GLOSSARY.md](docs/DOMAIN_GLOSSARY.md). The first implementation adds customer service sites and vehicle-free service jobs while preserving workshop orders.
 3. Define a tenant-scoped module catalog and activation contract. Specify module IDs, dependencies, permissions, navigation contributions, and server-side enforcement. Do not equate a single industry selection with module activation; a business may need several modules.
-4. Choose one thin end-to-end pilot that works without a vehicle or workshop order. Validate it with a cleaning or electrical service scenario using synthetic data.
-5. Only after the pilot validates the shared contract, plan additive schema and API migrations to generalize the most tightly coupled records. Preserve existing workshop behavior during the transition.
+4. **Implemented; validation pending:** The first vehicle-free pilot is available as `Einsätze`: customer service sites, scheduled service jobs, employee assignments, tasks, and task-based work sessions. It uses additive tables and an optional task link; existing workshop orders and vehicle requirements remain intact. Validate the full flow with synthetic cleaning or electrical service data before treating the shared contract as proven.
+5. After pilot validation, review which existing records should adopt or reference the shared contract. The first additive schema/API slice is already present in migration `0036_service_jobs.sql`; further generalization remains a separate, compatibility-preserving design step.
+
+The pilot code has not yet been build- or test-validated. Do not deploy or apply its migration to production until the normal review, validation, and release process is complete.
 
 The first technical discovery target is the current `WorkOrder`/`Vehicle` relationship: workshop orders currently require a vehicle, which is the main blocker to modeling service work for other industries. Do not remove that requirement from existing workshop flows until a generalized work model and compatibility path are designed.
 

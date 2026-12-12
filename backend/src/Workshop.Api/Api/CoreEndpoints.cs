@@ -910,22 +910,24 @@ public static class CoreEndpoints
         api.MapPost("/work-sessions/{id:guid}/resume", async (Guid id, ISender sender, CancellationToken ct) => SessionResult(await sender.Send(new ResumeWorkSessionCommand(id), ct))).WithTags("WorkSessions");
         api.MapPost("/work-sessions/{id:guid}/stop", async (Guid id, ISender sender, CancellationToken ct) => SessionResult(await sender.Send(new StopWorkSessionCommand(id), ct))).WithTags("WorkSessions");
 
-        api.MapGet("/tasks", async (ITenantContext tenant, WorkshopDbContext db, DomainTaskStatus? status, Guid? workOrderId, bool? assignedToMe, CancellationToken ct) =>
+        api.MapGet("/tasks", async (ITenantContext tenant, WorkshopDbContext db, DomainTaskStatus? status, Guid? workOrderId, Guid? serviceJobId, bool? assignedToMe, CancellationToken ct) =>
         {
             var query = db.Tasks.AsNoTracking().Where(x => x.TenantId == tenant.TenantId);
             if (status is not null) query = query.Where(x => x.Status == status);
             if (workOrderId is Guid selectedOrder) query = query.Where(x => x.WorkOrderId == selectedOrder);
+            if (serviceJobId is Guid selectedJob) query = query.Where(x => x.ServiceJobId == selectedJob);
             if (assignedToMe == true)
             {
                 var employee = await CurrentEmployee(db, tenant, ct);
                 if (employee is null) return Results.Forbid();
                 var assignedOrderIds = db.WorkOrderAssignments.Where(x => x.TenantId == tenant.TenantId && x.EmployeeId == employee.Id).Select(x => x.WorkOrderId);
                 var assignedOperationOrderIds = db.WorkOrderOperations.Where(x => x.TenantId == tenant.TenantId && x.Assignments.Any(a => a.TenantId == tenant.TenantId && a.EmployeeId == employee.Id)).Select(x => x.WorkOrderId);
-                query = query.Where(x => db.TaskAssignments.Any(a => a.TenantId == tenant.TenantId && a.TaskId == x.Id && a.EmployeeId == employee.Id) || (x.WorkOrderId != null && assignedOrderIds.Concat(assignedOperationOrderIds).Contains(x.WorkOrderId.Value)) || (x.WorkOrderId == null && !db.TaskAssignments.Any(a => a.TenantId == tenant.TenantId && a.TaskId == x.Id)));
+                var assignedServiceJobIds = db.ServiceJobAssignments.Where(a => a.TenantId == tenant.TenantId && a.EmployeeId == employee.Id).Select(a => a.ServiceJobId);
+                query = query.Where(x => db.TaskAssignments.Any(a => a.TenantId == tenant.TenantId && a.TaskId == x.Id && a.EmployeeId == employee.Id) || (x.WorkOrderId != null && assignedOrderIds.Concat(assignedOperationOrderIds).Contains(x.WorkOrderId.Value)) || (x.ServiceJobId != null && assignedServiceJobIds.Contains(x.ServiceJobId.Value)) || (x.WorkOrderId == null && x.ServiceJobId == null && !db.TaskAssignments.Any(a => a.TenantId == tenant.TenantId && a.TaskId == x.Id)));
             }
             return Results.Ok(await query.OrderBy(x => x.Status).ThenBy(x => x.DueAt).Select(TaskDto.Projection).ToListAsync(ct));
         }).WithTags("Tasks");
-        api.MapPost("/tasks", async (TaskRequest request, ISender sender, CancellationToken ct) => { var result = await sender.Send(new CreateTaskCommand(request.Title, request.Description, request.Priority, request.DueAt, request.EstimatedMinutes, request.EmployeeId, request.CustomerId, request.VehicleId, request.WorkOrderId), ct); return result.StatusCode switch { 201 => Results.Created($"/api/v1/tasks/{result.Value!.Id}", result.Value), 404 => Results.NotFound(new { code = result.Code }), _ => Results.BadRequest(new { code = result.Code }) }; }).WithTags("Tasks");
+        api.MapPost("/tasks", async (TaskRequest request, ISender sender, CancellationToken ct) => { var result = await sender.Send(new CreateTaskCommand(request.Title, request.Description, request.Priority, request.DueAt, request.EstimatedMinutes, request.EmployeeId, request.CustomerId, request.VehicleId, request.WorkOrderId, request.ServiceJobId), ct); return result.StatusCode switch { 201 => Results.Created($"/api/v1/tasks/{result.Value!.Id}", result.Value), 403 => Results.Forbid(), 404 => Results.NotFound(new { code = result.Code }), 409 => Results.Conflict(new { code = result.Code }), _ => Results.BadRequest(new { code = result.Code }) }; }).WithTags("Tasks");
         api.MapPost("/tasks/{id:guid}/status", async (Guid id, StatusTaskRequest request, ISender sender, CancellationToken ct) => { var result = await sender.Send(new ChangeTaskStatusCommand(id, request.Status), ct); return result.StatusCode switch { 200 => Results.Ok(result.Value), 403 => Results.Forbid(), 404 => Results.NotFound(), _ => Results.BadRequest(new { code = result.Code }) }; }).WithTags("Tasks");
 
         api.MapGet("/appointments", async (ITenantContext tenant, WorkshopDbContext db, DateTimeOffset? from, DateTimeOffset? to, CancellationToken ct) => { var start = from ?? DateTimeOffset.UtcNow.Date; var end = to ?? start.AddDays(7); return Results.Ok(await db.Appointments.AsNoTracking().Where(x => x.TenantId == tenant.TenantId && !x.IsCancelled && x.StartsAt < end && x.EndsAt > start).OrderBy(x => x.StartsAt).ToListAsync(ct)); }).WithTags("Calendar");
@@ -1050,7 +1052,7 @@ public sealed record RolePermissionsRequest(IReadOnlyList<string> PermissionCode
 public sealed record PermissionDto(Guid Id, string Code, string Description);
 public sealed record RoleDto(Guid Id, string Name, IReadOnlyList<string> Permissions);
 public sealed record StartSessionRequest(Guid? WorkOrderId, Guid? OperationId, Guid? TaskId, bool Billable, string? Description);
-public sealed record TaskRequest(string Title, string? Description, WorkOrderPriority Priority, DateTimeOffset? DueAt, int EstimatedMinutes, Guid? EmployeeId, Guid? CustomerId, Guid? VehicleId, Guid? WorkOrderId);
+public sealed record TaskRequest(string Title, string? Description, WorkPriority Priority, DateTimeOffset? DueAt, int EstimatedMinutes, Guid? EmployeeId, Guid? CustomerId, Guid? VehicleId, Guid? WorkOrderId, Guid? ServiceJobId = null);
 public sealed record StatusTaskRequest(DomainTaskStatus Status);
 public sealed record AppointmentRequest(Guid LocationId, Guid? CustomerId, Guid? VehicleId, Guid? WorkOrderId, Guid? EmployeeId, string EventType, string Title, DateTimeOffset StartsAt, DateTimeOffset EndsAt, string? Description);
 public sealed record ResourceRequest(Guid LocationId, string Name, WorkshopResourceType ResourceType, string? Description, bool IsExclusive);
@@ -1141,8 +1143,8 @@ public sealed record WorkOrderActivityDto(Guid Id, string ActivityType, string M
 public sealed record VehicleReceptionDto(DateTimeOffset? CheckedInAt, DateTimeOffset? CheckedOutAt, int? MileageIn, int? MileageOut, decimal? FuelOrBatteryLevel, string? ExistingDamage, string? KeysAndAccessories, string? CustomerComplaint, string? HandoverNotes, string? CustomerSignature, IReadOnlyList<string>? Photos, IReadOnlyDictionary<string, bool>? Checklist, string? TestDriveNotes, string? FinalCondition) { public static VehicleReceptionDto From(VehicleReception x) => VehicleReceptionResponse.From(x) is var value ? new(value.CheckedInAt, value.CheckedOutAt, value.MileageIn, value.MileageOut, value.FuelOrBatteryLevel, value.ExistingDamage, value.KeysAndAccessories, value.CustomerComplaint, value.HandoverNotes, value.CustomerSignature, value.Photos, value.Checklist, value.TestDriveNotes, value.FinalCondition) : null!; }
 public sealed record WorkSessionDto(Guid Id, Guid? WorkOrderId, Guid? OperationId, Guid? TaskId, WorkSessionStatus Status, int ElapsedSeconds, bool Billable)
 { public static WorkSessionDto From(WorkSession x, DateTimeOffset now) => new(x.Id, x.WorkOrderId, x.OperationId, x.TaskId, x.Status, x.AccumulatedSeconds + (x.Status == WorkSessionStatus.Active ? (int)(now - x.StartedAt).TotalSeconds : 0), x.Billable); }
-public sealed record TaskDto(Guid Id, string Title, string? Description, DomainTaskStatus Status, WorkOrderPriority Priority, DateTimeOffset? DueAt, int EstimatedMinutes, Guid? WorkOrderId)
-{ public static System.Linq.Expressions.Expression<Func<WorkTask, TaskDto>> Projection => x => new(x.Id, x.Title, x.Description, x.Status, x.Priority, x.DueAt, x.EstimatedMinutes, x.WorkOrderId); }
+public sealed record TaskDto(Guid Id, string Title, string? Description, DomainTaskStatus Status, WorkPriority Priority, DateTimeOffset? DueAt, int EstimatedMinutes, Guid? WorkOrderId, Guid? ServiceJobId)
+{ public static System.Linq.Expressions.Expression<Func<WorkTask, TaskDto>> Projection => x => new(x.Id, x.Title, x.Description, x.Status, x.Priority, x.DueAt, x.EstimatedMinutes, x.WorkOrderId, x.ServiceJobId); }
 public sealed record RfidCardDto(Guid Id, Guid EmployeeId, string? Label, bool IsActive, DateTimeOffset CreatedAt);
 public sealed record FirmwareDto(Guid Id, string Version, string DeviceType, string? HardwareRevision, long FileSize, string Sha256, string? ReleaseNotes, bool IsActive, bool IsPublished, DateTimeOffset CreatedAt, DateTimeOffset? PublishedAt, string? SignatureAlgorithm, string? SigningKeyId)
 {
