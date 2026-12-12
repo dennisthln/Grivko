@@ -468,7 +468,9 @@ public static class CoreEndpoints
             if (employee is null) return Results.NotFound();
             var dto = EmployeeDto.From(employee, canManage);
             if (!canManage) return Results.Ok(dto);
-            var loginEmail = await db.Users.AsNoTracking().Where(x => x.Id == employee.UserId).Select(x => x.Email).SingleOrDefaultAsync(ct);
+            var loginEmail = await db.Users.AsNoTracking()
+                .Where(x => x.Id == employee.UserId && db.Memberships.Any(m => m.UserId == x.Id && m.TenantId == employee.TenantId))
+                .Select(x => x.Email).SingleOrDefaultAsync(ct);
             return Results.Ok(dto with { LoginEmail = loginEmail });
         }).WithTags("Employees");
         api.MapPatch("/employees/{id:guid}", async (Guid id, UpdateEmployeeRequest request, ITenantContext tenant, WorkshopDbContext db, CancellationToken ct) =>
@@ -523,7 +525,15 @@ public static class CoreEndpoints
             linkedUser ??= await db.Users.SingleOrDefaultAsync(x => x.Id == employee.UserId, ct);
             if (linkedUser is not null && (request.FirstName is not null || request.LastName is not null)) linkedUser.DisplayName = $"{employee.FirstName} {employee.LastName}".Trim();
             if (loginEmailPresent) linkedUser!.Email = normalizedLoginEmail!;
-            await db.SaveChangesAsync(ct); return Results.Ok(EmployeeDto.From(employee, true));
+            try
+            {
+                await db.SaveChangesAsync(ct);
+            }
+            catch (DbUpdateException ex) when (loginEmailPresent && ex.InnerException is PostgresException { SqlState: PostgresErrorCodes.UniqueViolation, ConstraintName: "IX_users_Email" })
+            {
+                return Results.Conflict(new { code = "login_email_in_use", message = "Diese Login-E-Mail-Adresse wird bereits verwendet." });
+            }
+            return Results.Ok(EmployeeDto.From(employee, true));
         }).WithTags("Employees");
         api.MapDelete("/employees/{id:guid}", async (Guid id, [FromBody] DeleteEmployeeRequest request, ITenantContext tenant, WorkshopDbContext db, CancellationToken ct) =>
         {
@@ -1001,7 +1011,7 @@ public static class CoreEndpoints
 
 public sealed record CreateEmployeeRequest(Guid UserId, string FirstName, string LastName, string EmployeeNumber, Guid? LocationId, string? Phone, string? JobTitle, DateOnly? EmploymentStartDate, decimal? WeeklyTargetHours, string? Qualifications, string? InternalNotes, WorkScheduleType? WorkScheduleType = null, decimal? WorkScheduleHours = null, int? WorkingDaysMask = null, EmploymentStatus? Status = null, DateOnly? EmploymentEndDate = null);
 public sealed record CreateEmployeeAccountRequest(string Email, string Password, string FirstName, string LastName, string EmployeeNumber, string? Role, Guid? LocationId, string? Phone, string? JobTitle, DateOnly? EmploymentStartDate, decimal? WeeklyTargetHours, string? Qualifications, WorkScheduleType? WorkScheduleType = null, decimal? WorkScheduleHours = null, int? WorkingDaysMask = null, string? InternalNotes = null, EmploymentStatus? Status = null, DateOnly? EmploymentEndDate = null);
-public sealed record UpdateEmployeeRequest(string? FirstName = null, string? LastName = null, string? EmployeeNumber = null, JsonElement Phone = default, JsonElement JobTitle = default, EmploymentStatus? Status = null, JsonElement LocationId = default, decimal? WeeklyTargetHours = null, DateOnly? EmploymentStartDate = null, JsonElement EmploymentEndDate = default, WorkScheduleType? WorkScheduleType = null, decimal? WorkScheduleHours = null, int? WorkingDaysMask = null, JsonElement Qualifications = default, JsonElement InternalNotes = default);
+public sealed record UpdateEmployeeRequest(string? FirstName = null, string? LastName = null, string? EmployeeNumber = null, JsonElement Phone = default, JsonElement JobTitle = default, EmploymentStatus? Status = null, JsonElement LocationId = default, decimal? WeeklyTargetHours = null, DateOnly? EmploymentStartDate = null, JsonElement EmploymentEndDate = default, WorkScheduleType? WorkScheduleType = null, decimal? WorkScheduleHours = null, int? WorkingDaysMask = null, JsonElement Qualifications = default, JsonElement InternalNotes = default, JsonElement LoginEmail = default);
 public sealed record DeleteEmployeeRequest(string? Confirmation);
 public sealed record LeaveCreateRequest(Guid? EmployeeId, DateOnly StartDate, DateOnly EndDate, LeaveType Type, string? Note, decimal? HoursPerDay = null, bool ApproveImmediately = false);
 public sealed record LeaveDecisionRequest(string Status, string? Comment);
@@ -1059,7 +1069,11 @@ public sealed record RfidCardScanRequest(string DeviceId, string CardKey, string
 public sealed record RfidAssignmentStartRequest(string? DeviceId);
 
 public sealed record EmployeeDto(Guid Id, Guid UserId, string EmployeeNumber, string FirstName, string LastName, string? Phone, string? JobTitle, EmploymentStatus Status, decimal WeeklyTargetHours, DateOnly EmploymentStartDate, DateOnly? EmploymentEndDate, WorkScheduleType WorkScheduleType, decimal WorkScheduleHours, int WorkingDaysMask, string? Qualifications, string? InternalNotes, Guid? LocationId, string? LocationName)
-{ public static EmployeeDto From(Employee x, bool includeInternalNotes = false) => new(x.Id, x.UserId, x.EmployeeNumber, x.FirstName, x.LastName, x.Phone, x.JobTitle, x.Status, x.WeeklyTargetHours, x.EmploymentStartDate, x.EmploymentEndDate, x.WorkScheduleType, x.WorkScheduleHours, x.WorkingDaysMask, x.Qualifications, includeInternalNotes ? x.InternalNotes : null, x.LocationId, x.Location?.Name); }
+{
+    [JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)]
+    public string? LoginEmail { get; init; }
+    public static EmployeeDto From(Employee x, bool includeInternalNotes = false) => new(x.Id, x.UserId, x.EmployeeNumber, x.FirstName, x.LastName, x.Phone, x.JobTitle, x.Status, x.WeeklyTargetHours, x.EmploymentStartDate, x.EmploymentEndDate, x.WorkScheduleType, x.WorkScheduleHours, x.WorkingDaysMask, x.Qualifications, includeInternalNotes ? x.InternalNotes : null, x.LocationId, x.Location?.Name);
+}
 public sealed record LeaveDto(Guid Id, Guid EmployeeId, string EmployeeName, DateOnly StartDate, DateOnly EndDate, LeaveType Type, LeaveRequestStatus Status, decimal? HoursPerDay, string? Note, string? ReviewComment)
 { public static LeaveDto From(LeaveRequest x) => new(x.Id, x.EmployeeId, $"{x.Employee?.FirstName} {x.Employee?.LastName}".Trim(), x.StartDate, x.EndDate, x.Type, x.Status, x.HoursPerDay, x.Note, x.ReviewComment); }
 public sealed record AttendanceDto(Guid? Id, DateTimeOffset? StartedAt, DateTimeOffset? EndedAt, AttendanceStatus? Status, AttendanceType? Type, int GrossSeconds, int BreakSeconds, int NetSeconds, IReadOnlyList<BreakDto> Breaks)
