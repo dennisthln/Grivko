@@ -76,7 +76,7 @@ const groups = [
     icon: 'settings',
     links: [
       { label: 'Benachrichtigungen', to: '/notifications', icon: 'notifications' },
-      { label: 'Werkstattprofil', to: '/workshop-profile', icon: 'settings' },
+      { label: 'Stammdaten', to: '/workshop-profile', icon: 'settings' },
       { label: 'Stempeluhren', to: '/time-clocks', icon: 'settings' },
       { label: 'Rollen & Berechtigungen', to: '/roles', icon: 'settings' },
     ],

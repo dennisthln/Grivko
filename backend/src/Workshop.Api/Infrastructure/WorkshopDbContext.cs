@@ -355,6 +355,8 @@ public sealed class WorkshopDbContext(DbContextOptions<WorkshopDbContext> option
             e.Property(x => x.SellerLegalName).HasMaxLength(240).IsRequired(); e.Property(x => x.Street).HasMaxLength(240).IsRequired();
             e.Property(x => x.PostalCode).HasMaxLength(24).IsRequired(); e.Property(x => x.City).HasMaxLength(160).IsRequired(); e.Property(x => x.CountryCode).HasMaxLength(2).IsRequired();
             e.Property(x => x.TaxNumber).HasMaxLength(80); e.Property(x => x.VatId).HasMaxLength(40); e.Property(x => x.TaxRegime).HasMaxLength(32).IsRequired();
+            e.Property(x => x.BankName).HasMaxLength(120); e.Property(x => x.Iban).HasMaxLength(34); e.Property(x => x.Bic).HasMaxLength(11);
+            e.Property(x => x.Phone).HasMaxLength(100); e.Property(x => x.Email).HasMaxLength(320); e.Property(x => x.Website).HasMaxLength(320);
             e.Property(x => x.TaxPolicyVersion).HasMaxLength(80).IsRequired(); e.Property(x => x.SmallBusinessWording).HasMaxLength(1000);
             e.HasOne<Tenant>().WithMany().HasForeignKey(x => x.TenantId).OnDelete(DeleteBehavior.Restrict);
         });

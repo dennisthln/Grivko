@@ -11,6 +11,7 @@ public static class WorkshopProfileEndpoints
     public static void MapWorkshopProfileEndpoints(this WebApplication app)
     {
         var api = app.MapGroup("/api/v1/workshop-profile").RequireAuthorization().WithTags("Workshop Profile");
+        api.MapPut("/billing", InvoiceControlEndpoints.PutProfile).WithTags("Billing Profile");
         api.MapGet("", async (ISender sender, CancellationToken ct) => ToHttpResult(await sender.Send(new GetWorkshopProfileQuery(), ct)));
         api.MapPut("", async (UpdateWorkshopProfileRequest request, ISender sender, CancellationToken ct) =>
         {

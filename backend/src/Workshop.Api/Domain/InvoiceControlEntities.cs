@@ -46,6 +46,12 @@ public sealed class BillingProfile
     public required string CountryCode { get; set; }
     public string? TaxNumber { get; set; }
     public string? VatId { get; set; }
+    public string? Phone { get; set; }
+    public string? Email { get; set; }
+    public string? Website { get; set; }
+    public string? BankName { get; set; }
+    public string? Iban { get; set; }
+    public string? Bic { get; set; }
     public required string TaxRegime { get; set; }
     public DateOnly EffectiveFrom { get; set; }
     public required string TaxPolicyVersion { get; set; }

@@ -12,7 +12,7 @@ using Workshop.Api.Infrastructure;
 
 namespace Workshop.Api.Api;
 
-public sealed record BillingProfileRequest(string SellerName, string Street, string PostalCode, string City, string CountryCode, string? TaxNumber, string? VatId, string TaxRegime, DateOnly EffectiveDate);
+public sealed record BillingProfileRequest(string SellerName, string Street, string PostalCode, string City, string CountryCode, string? TaxNumber, string? VatId, string TaxRegime, DateOnly EffectiveDate, string? BankName = null, string? Iban = null, string? Bic = null, string? Phone = null, string? Email = null, string? Website = null);
 public sealed record InvoiceLineRequest(string Type, string Description, decimal Quantity, string Unit, string UnitNet, string DiscountKind, string DiscountValue, string TaxCategory, string? TaxRate, string? TaxReason);
 public sealed record InvoiceRecipientRequest(string? LegalName, string? Street, string? PostalCode, string? City, string? CountryCode, string? Email, string? Phone, string? VatId);
 public sealed record InvoiceCreateRequest(Guid CustomerId, Guid? WorkOrderId, string Kind, DateOnly? IssueDate, DateOnly? DueDate, DateOnly? ServiceDate, DateOnly? ServicePeriodStart, DateOnly? ServicePeriodEnd, string Currency, string TemplateKey, string? Notes, IReadOnlyList<InvoiceLineRequest> Items, Guid? OriginalInvoiceId = null, string? Reason = null, InvoiceRecipientRequest? Recipient = null);
@@ -25,7 +25,7 @@ public sealed record InvoiceSettlementRequest(Guid AdvanceInvoiceId, string Amou
 public sealed record InvoicePaymentRequest(string Amount, DateTimeOffset ReceivedAt, string Method, string? ExternalReference, string? Note);
 public sealed record InvoiceReversalRequest(string Reason);
 
-public sealed record BillingProfileDto(string SellerName, string Street, string PostalCode, string City, string CountryCode, string? TaxNumber, string? VatId, string TaxRegime, DateOnly EffectiveDate, string TaxPolicyVersion, string? SmallBusinessWording);
+public sealed record BillingProfileDto(string SellerName, string Street, string PostalCode, string City, string CountryCode, string? TaxNumber, string? VatId, string TaxRegime, DateOnly EffectiveDate, string TaxPolicyVersion, string? SmallBusinessWording, string? BankName = null, string? Iban = null, string? Bic = null, string? Phone = null, string? Email = null, string? Website = null);
 public sealed record InvoiceTemplateDto(string Key, string Name, string Description, bool PreviewAvailable, string RenderVersion);
 public sealed record InvoiceLineDto(Guid Id, string Type, string Description, decimal Quantity, string Unit, decimal UnitNet, string DiscountKind, decimal DiscountValue, decimal Discount, string TaxCategory, decimal? TaxRate, string? TaxReason, decimal Net, decimal Tax, decimal Gross);
 public sealed record InvoiceTaxGroupDto(string TaxCategory, decimal? TaxRate, string? Reason, decimal TaxableBasis, decimal Discount, decimal TaxAmount, decimal GrossAmount);
@@ -40,7 +40,7 @@ public static class InvoiceControlEndpoints
 {
     private const decimal MaximumAmount = 9999999999.99m;
     private const string PolicyVersion = "DE-R1-2026.1";
-    private const string PdfGeneratorVersion = "QuestPDF-2025.7.4+workshop-logo-v1";
+    private const string PdfGeneratorVersion = "QuestPDF-2025.7.4+masterdata-bank-v1";
     private const string XmlGeneratorVersion = "Mustangproject-2.26.0";
     private const string XmlRulesetVersion = "EN16931-CII-1.3.16";
     private static readonly JsonSerializerOptions WebJson = new(JsonSerializerDefaults.Web);
@@ -54,7 +54,7 @@ public static class InvoiceControlEndpoints
     public static void Map(RouteGroupBuilder api)
     {
         api.MapGet("/billing/profile", GetProfile).WithTags("Billing");
-        api.MapPut("/billing/profile", PutProfile).WithTags("Billing");
+        api.MapPut("/billing/profile", () => Problem(409, "MASTER_DATA_PROFILE_ONLY")).WithTags("Billing");
         api.MapGet("/billing/templates", async (ITenantContext tenant, WorkshopDbContext db, CancellationToken ct) =>
         {
             if (!await CanAny(tenant, db, ct, "billing.read", "billing.draft.manage", "billing.manage")) return Results.Forbid();
@@ -79,25 +79,25 @@ public static class InvoiceControlEndpoints
 
     private static async Task<IResult> GetProfile(ITenantContext tenant, WorkshopDbContext db, CancellationToken ct)
     {
-        if (!await CanAny(tenant, db, ct, "billing.read", "billing.draft.manage", "billing.manage")) return Results.Forbid();
+        if (!await CanAny(tenant, db, ct, "billing.read", "billing.draft.manage", "billing.manage", "billing.profile.manage")) return Results.Forbid();
         if (tenant.TenantId is not Guid tid) return Results.Unauthorized();
         var profile = await db.BillingProfiles.AsNoTracking().SingleOrDefaultAsync(x => x.TenantId == tid, ct);
         return Results.Ok(profile is null ? new BillingProfileDto("", "", "", "", "DE", null, null, "Unconfigured", DateOnly.MinValue, PolicyVersion, null) : ToProfile(profile));
     }
 
-    private static async Task<IResult> PutProfile(BillingProfileRequest request, HttpRequest http, ITenantContext tenant, WorkshopDbContext db, CancellationToken ct)
+    public static async Task<IResult> PutProfile(BillingProfileRequest request, HttpRequest http, ITenantContext tenant, WorkshopDbContext db, CancellationToken ct)
     {
         if (!await CanAny(tenant, db, ct, "billing.profile.manage")) return Results.Forbid();
         if (tenant.TenantId is not Guid tid || tenant.UserId is not Guid userId) return Results.Unauthorized();
-        if (string.IsNullOrWhiteSpace(request.SellerName) || request.SellerName.Length > 240 || string.IsNullOrWhiteSpace(request.Street) || request.Street.Length > 240 || string.IsNullOrWhiteSpace(request.PostalCode) || request.PostalCode.Length > 24 || string.IsNullOrWhiteSpace(request.City) || request.City.Length > 160 || request.CountryCode != "DE" || (string.IsNullOrWhiteSpace(request.TaxNumber) && string.IsNullOrWhiteSpace(request.VatId)) || (request.TaxNumber?.Length ?? 0) > 80 || (request.VatId?.Length ?? 0) > 40 || request.TaxRegime is not ("Standard" or "SmallBusiness19") || request.EffectiveDate == DateOnly.MinValue)
+        if (string.IsNullOrWhiteSpace(request.SellerName) || request.SellerName.Length > 240 || string.IsNullOrWhiteSpace(request.Street) || request.Street.Length > 240 || string.IsNullOrWhiteSpace(request.PostalCode) || request.PostalCode.Length > 24 || string.IsNullOrWhiteSpace(request.City) || request.City.Length > 160 || request.CountryCode != "DE" || (string.IsNullOrWhiteSpace(request.TaxNumber) && string.IsNullOrWhiteSpace(request.VatId)) || (request.TaxNumber?.Length ?? 0) > 80 || (request.VatId?.Length ?? 0) > 40 || request.TaxRegime is not ("Standard" or "SmallBusiness19") || request.EffectiveDate == DateOnly.MinValue || (request.BankName?.Length ?? 0) > 120 || (request.Iban?.Length ?? 0) > 34 || (request.Bic?.Length ?? 0) > 11 || (!string.IsNullOrWhiteSpace(request.Iban) && !System.Text.RegularExpressions.Regex.IsMatch(request.Iban.Replace(" ", ""), "^[A-Za-z]{2}[0-9A-Za-z]{13,32}$")) || (!string.IsNullOrWhiteSpace(request.Bic) && !System.Text.RegularExpressions.Regex.IsMatch(request.Bic, "^[A-Za-z0-9]{8}([A-Za-z0-9]{3})?$")) || (request.Phone?.Length ?? 0) > 100 || (request.Email?.Length ?? 0) > 320 || (request.Website?.Length ?? 0) > 320 || !ValidEmail(request.Email) || !ValidWebsite(request.Website))
             return Problem(422, "BILLING_PROFILE_INCOMPLETE");
         return await Idempotent(http, db, tid, userId, "billing.profile.update", request, async () =>
         {
             var entity = await db.BillingProfiles.SingleOrDefaultAsync(x => x.TenantId == tid, ct);
             var before = entity is null ? null : HashJson(entity);
-            if (entity is null) { entity = new BillingProfile { TenantId = tid, SellerLegalName = request.SellerName.Trim(), Street = request.Street.Trim(), PostalCode = request.PostalCode.Trim(), City = request.City.Trim(), CountryCode = "DE", TaxNumber = NullTrim(request.TaxNumber), VatId = NullTrim(request.VatId), TaxRegime = request.TaxRegime, EffectiveFrom = request.EffectiveDate, TaxPolicyVersion = PolicyVersion, SmallBusinessWording = request.TaxRegime == "SmallBusiness19" ? "Steuerbefreiung für Kleinunternehmer gemäß § 19 UStG." : null }; db.BillingProfiles.Add(entity); }
-            else { entity.SellerLegalName = request.SellerName.Trim(); entity.Street = request.Street.Trim(); entity.PostalCode = request.PostalCode.Trim(); entity.City = request.City.Trim(); entity.CountryCode = "DE"; entity.TaxNumber = NullTrim(request.TaxNumber); entity.VatId = NullTrim(request.VatId); entity.TaxRegime = request.TaxRegime; entity.EffectiveFrom = request.EffectiveDate; entity.TaxPolicyVersion = PolicyVersion; entity.SmallBusinessWording = request.TaxRegime == "SmallBusiness19" ? "Steuerbefreiung für Kleinunternehmer gemäß § 19 UStG." : null; entity.UpdatedAt = DateTimeOffset.UtcNow; }
-            var after = HashJson(entity); AddAudit(db, tid, userId, "billing.profile.updated", "BillingProfile", entity.Id, before, after, ["SellerLegalName", "Street", "PostalCode", "City", "CountryCode", "TaxRegime", "EffectiveFrom", "TaxPolicyVersion"]);
+            if (entity is null) { entity = new BillingProfile { TenantId = tid, SellerLegalName = request.SellerName.Trim(), Street = request.Street.Trim(), PostalCode = request.PostalCode.Trim(), City = request.City.Trim(), CountryCode = "DE", TaxNumber = NullTrim(request.TaxNumber), VatId = NullTrim(request.VatId), TaxRegime = request.TaxRegime, EffectiveFrom = request.EffectiveDate, TaxPolicyVersion = PolicyVersion, SmallBusinessWording = request.TaxRegime == "SmallBusiness19" ? "Steuerbefreiung für Kleinunternehmer gemäß § 19 UStG." : null, BankName = NullTrim(request.BankName), Iban = NormalizeIban(request.Iban), Bic = NormalizeBic(request.Bic), Phone = NullTrim(request.Phone), Email = NullTrim(request.Email), Website = NormalizeWebsite(request.Website) }; db.BillingProfiles.Add(entity); }
+            else { entity.SellerLegalName = request.SellerName.Trim(); entity.Street = request.Street.Trim(); entity.PostalCode = request.PostalCode.Trim(); entity.City = request.City.Trim(); entity.CountryCode = "DE"; entity.TaxNumber = NullTrim(request.TaxNumber); entity.VatId = NullTrim(request.VatId); entity.TaxRegime = request.TaxRegime; entity.EffectiveFrom = request.EffectiveDate; entity.TaxPolicyVersion = PolicyVersion; entity.SmallBusinessWording = request.TaxRegime == "SmallBusiness19" ? "Steuerbefreiung für Kleinunternehmer gemäß § 19 UStG." : null; entity.BankName = NullTrim(request.BankName); entity.Iban = NormalizeIban(request.Iban); entity.Bic = NormalizeBic(request.Bic); entity.Phone = NullTrim(request.Phone); entity.Email = NullTrim(request.Email); entity.Website = NormalizeWebsite(request.Website); entity.UpdatedAt = DateTimeOffset.UtcNow; }
+            var after = HashJson(entity); AddAudit(db, tid, userId, "billing.profile.updated", "BillingProfile", entity.Id, before, after, ["SellerLegalName", "Street", "PostalCode", "City", "CountryCode", "TaxRegime", "EffectiveFrom", "TaxPolicyVersion", "BankName", "Iban", "Bic", "Phone", "Email", "Website"]);
             return new IdemResult(200, ToProfile(entity));
         }, ct);
     }
@@ -529,7 +529,7 @@ public static class InvoiceControlEndpoints
     private static string IdempotencyKey(HttpRequest request) => request.Headers.TryGetValue("Idempotency-Key", out var key) ? key.ToString() : "";
     private static string? NormalizeFormat(string format) => format.Equals("Pdf", StringComparison.OrdinalIgnoreCase) ? "Pdf" : format.Equals("En16931CiiXml", StringComparison.OrdinalIgnoreCase) || format.Equals("en16931-cii-xml", StringComparison.OrdinalIgnoreCase) ? "En16931CiiXml" : null;
     private static string TemplateVersion(string? key) => Templates.Single(x => x.Key == key).RenderVersion;
-    private static string RenderVersion(string? key) => $"QuestPDF-2025.7.4+workshop-logo-v1/{TemplateVersion(key)}";
+    private static string RenderVersion(string? key) => $"QuestPDF-2025.7.4+masterdata-bank-v1/{TemplateVersion(key)}";
     private static string Sha(byte[] bytes) => Convert.ToHexStringLower(SHA256.HashData(bytes));
     private static string HashJson(object value) => Sha(JsonSerializer.SerializeToUtf8Bytes(value, WebJson));
     private static string InvoiceHash(Invoice invoice) => HashJson(new { invoice.Id, invoice.Kind, invoice.CustomerId, invoice.WorkOrderId, invoice.ServiceDate, invoice.ServicePeriodStart, invoice.ServicePeriodEnd, invoice.TemplateKey, invoice.Notes, invoice.SellerSnapshotJson, invoice.RecipientSnapshotJson, invoice.TaxProfileSnapshotJson, invoice.NetTotal, invoice.TaxTotal, invoice.GrossTotal, lines = invoice.Items.Select(x => new { x.Description, x.Quantity, x.UnitPriceNet, x.DiscountKind, x.DiscountValue, x.DiscountAmount, x.TaxCategory, x.TaxRate, x.TaxReason }) });
@@ -552,6 +552,12 @@ public static class InvoiceControlEndpoints
             seller.CountryCode,
             seller.TaxNumber,
             seller.VatId,
+            seller.BankName,
+            seller.Iban,
+            seller.Bic,
+            seller.Phone,
+            seller.Email,
+            seller.Website,
             seller.TaxRegime,
             seller.EffectiveDate,
             seller.TaxPolicyVersion,
@@ -567,7 +573,12 @@ public static class InvoiceControlEndpoints
     }
     private static string Csv(string? value) => "\"" + (value ?? "").Replace("\"", "\"\"") + "\"";
     private static IResult Problem(int status, string code) => Results.Json(new { type = "about:blank", title = code, status, code, traceId = Activity.Current?.Id }, statusCode: status, options: WebJson);
-    private static BillingProfileDto ToProfile(BillingProfile profile) => new(profile.SellerLegalName, profile.Street, profile.PostalCode, profile.City, profile.CountryCode, profile.TaxNumber, profile.VatId, profile.TaxRegime, profile.EffectiveFrom, profile.TaxPolicyVersion, profile.SmallBusinessWording);
+    private static BillingProfileDto ToProfile(BillingProfile profile) => new(profile.SellerLegalName, profile.Street, profile.PostalCode, profile.City, profile.CountryCode, profile.TaxNumber, profile.VatId, profile.TaxRegime, profile.EffectiveFrom, profile.TaxPolicyVersion, profile.SmallBusinessWording, profile.BankName, profile.Iban, profile.Bic, profile.Phone, profile.Email, profile.Website);
+    private static string? NormalizeIban(string? value) => string.IsNullOrWhiteSpace(value) ? null : value.Replace(" ", "").Trim().ToUpperInvariant();
+    private static string? NormalizeBic(string? value) => NullTrim(value)?.ToUpperInvariant();
+    private static bool ValidEmail(string? value) => string.IsNullOrWhiteSpace(value) || System.Net.Mail.MailAddress.TryCreate(value.Trim(), out _);
+    private static bool ValidWebsite(string? value) => string.IsNullOrWhiteSpace(value) || Uri.TryCreate(value.Trim(), UriKind.Absolute, out var uri) && uri.Scheme == Uri.UriSchemeHttps && string.IsNullOrEmpty(uri.UserInfo);
+    private static string? NormalizeWebsite(string? value) => NullTrim(value);
     private sealed record RecipientSnapshot(string LegalName, string? FirstName, string? LastName, string? CompanyName, string Street, string PostalCode, string City, string CountryCode, string? Email, string? Phone, string? VatId);
     private static RecipientSnapshot Recipient(InvoiceRecipientRequest r) => new((r.LegalName ?? "").Trim(), null, null, null, (r.Street ?? "").Trim(), (r.PostalCode ?? "").Trim(), (r.City ?? "").Trim(), "DE", NullTrim(r.Email), NullTrim(r.Phone), NullTrim(r.VatId));
     private static RecipientSnapshot RecipientFrom(Invoice invoice, Customer customer)
@@ -643,6 +654,6 @@ public static class InvoiceControlEndpoints
             return "";
         }
         // The adapter receives only invoice data in a private file, never in argv or logs.
-        return new { invoiceNumber = invoice.InvoiceNumber, issueDate = invoice.IssueDate.ToString("yyyy-MM-dd"), dueDate = invoice.DueDate.ToString("yyyy-MM-dd"), serviceDate = invoice.ServiceDate?.ToString("yyyy-MM-dd"), servicePeriodStart = invoice.ServicePeriodStart?.ToString("yyyy-MM-dd"), servicePeriodEnd = invoice.ServicePeriodEnd?.ToString("yyyy-MM-dd"), kind = invoice.Kind, originalInvoiceNumber, remainingDue, notes = invoice.Notes, currency = "EUR", seller = new { legalName = Get(seller, "sellerName", "sellerLegalName", "SellerLegalName"), street = Get(seller, "street"), postalCode = Get(seller, "postalCode"), city = Get(seller, "city"), taxNumber = Get(seller, "taxNumber"), vatId = Get(seller, "vatId") }, recipient = new { legalName = Get(recipient, "legalName"), street = Get(recipient, "street"), postalCode = Get(recipient, "postalCode"), city = Get(recipient, "city"), taxNumber = "", vatId = Get(recipient, "vatId") }, items = invoice.Items.Select(x => new { description = x.Description, unit = x.Unit, quantity = x.Quantity, unitPriceNet = x.UnitPriceNet, discountAmount = x.DiscountAmount ?? 0, taxCategory = x.TaxCategory, taxRate = x.TaxRate, taxReason = x.TaxReason }), settlements };
+        return new { invoiceNumber = invoice.InvoiceNumber, issueDate = invoice.IssueDate.ToString("yyyy-MM-dd"), dueDate = invoice.DueDate.ToString("yyyy-MM-dd"), serviceDate = invoice.ServiceDate?.ToString("yyyy-MM-dd"), servicePeriodStart = invoice.ServicePeriodStart?.ToString("yyyy-MM-dd"), servicePeriodEnd = invoice.ServicePeriodEnd?.ToString("yyyy-MM-dd"), kind = invoice.Kind, originalInvoiceNumber, remainingDue, notes = invoice.Notes, currency = "EUR", seller = new { legalName = Get(seller, "sellerName", "sellerLegalName", "SellerLegalName"), street = Get(seller, "street"), postalCode = Get(seller, "postalCode"), city = Get(seller, "city"), taxNumber = Get(seller, "taxNumber"), vatId = Get(seller, "vatId"), phone = Get(seller, "phone"), email = Get(seller, "email"), bankName = Get(seller, "bankName"), iban = Get(seller, "iban"), bic = Get(seller, "bic") }, recipient = new { legalName = Get(recipient, "legalName"), street = Get(recipient, "street"), postalCode = Get(recipient, "postalCode"), city = Get(recipient, "city"), taxNumber = "", vatId = Get(recipient, "vatId") }, items = invoice.Items.Select(x => new { description = x.Description, unit = x.Unit, quantity = x.Quantity, unitPriceNet = x.UnitPriceNet, discountAmount = x.DiscountAmount ?? 0, taxCategory = x.TaxCategory, taxRate = x.TaxRate, taxReason = x.TaxReason }), settlements };
     }
 }

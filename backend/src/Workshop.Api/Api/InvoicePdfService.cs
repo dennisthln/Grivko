@@ -11,7 +11,7 @@ public sealed record InvoicePdfSettlementLine(string AdvanceInvoiceNumber, strin
 
 public static class InvoicePdfService
 {
-    private const string RendererVersion = "QuestPDF-2025.7.4+workshop-logo-v1";
+    private const string RendererVersion = "QuestPDF-2025.7.4+masterdata-bank-v1";
 
     public static byte[] Render(Invoice invoice) => Render(invoice, invoice.TemplateKey ?? "Classic", invoice.Status == InvoiceStatus.Draft);
 
@@ -50,7 +50,7 @@ public static class InvoicePdfService
             page.Content().PaddingTop(18).Column(column =>
             {
                 column.Spacing(templateKey == "Compact" ? 7 : 11);
-                column.Item().Row(row => { row.RelativeItem().Element(c => Card(c, "RECHNUNGSAUSSTELLER", SellerLegalName(seller), JoinAddress(seller), TaxIdLine(seller))); row.RelativeItem().Element(c => Card(c, "RECHNUNGSEMPFÄNGER", Text(recipient, "legalName", "LegalName") ?? RecipientName(recipient), JoinAddress(recipient), Text(recipient, "email", "Email"), Text(recipient, "phone", "Phone"))); });
+                column.Item().Row(row => { row.RelativeItem().Element(c => Card(c, "RECHNUNGSAUSSTELLER", SellerLegalName(seller), JoinAddress(seller), TaxIdLine(seller), Text(seller, "phone", "Phone"), Text(seller, "email", "Email"), Text(seller, "website", "Website"), Text(seller, "bankName", "BankName"), Prefixed(seller, "IBAN: ", "iban", "Iban"), Prefixed(seller, "BIC: ", "bic", "Bic"))); row.RelativeItem().Element(c => Card(c, "RECHNUNGSEMPFÄNGER", Text(recipient, "legalName", "LegalName") ?? RecipientName(recipient), JoinAddress(recipient), Text(recipient, "email", "Email"), Text(recipient, "phone", "Phone"))); });
                 column.Item().Text("LEISTUNGEN UND POSITIONEN").Bold().FontColor(primary);
                 column.Item().Table(table =>
                 {
@@ -97,6 +97,9 @@ public static class InvoicePdfService
                     if (settlements is { Count: > 0 }) totals.Item().Text($"Restforderung nach Verrechnung: {Money(remainingDue ?? Math.Max(0, invoice.GrossTotal - settlements.Sum(x => x.Gross)))} EUR").Bold().FontSize(12);
                 });
                 if (!string.IsNullOrWhiteSpace(invoice.Notes)) column.Item().Element(c => Card(c, "HINWEIS", invoice.Notes));
+                var bankName = Text(seller, "bankName", "BankName"); var iban = Text(seller, "iban", "Iban"); var bic = Text(seller, "bic", "Bic");
+                if (!string.IsNullOrWhiteSpace(bankName) || !string.IsNullOrWhiteSpace(iban) || !string.IsNullOrWhiteSpace(bic))
+                    column.Item().Element(c => Card(c, "BANKVERBINDUNG", bankName, iban is null ? null : $"IBAN: {iban}", bic is null ? null : $"BIC: {bic}"));
                 var wording = Text(profile, "smallBusinessWording", "SmallBusinessWording"); if (!string.IsNullOrWhiteSpace(wording)) column.Item().Text(wording).FontColor(primary).Bold();
                 column.Item().PaddingTop(12).Text("Zahlungen, Anzahlungen und Verrechnungen sind in ihrer jeweiligen Steuergruppe gesondert ausgewiesen.").FontSize(8).FontColor(Colors.Grey.Darken1);
             });
@@ -119,6 +122,7 @@ public static class InvoicePdfService
     private static string Money(decimal amount) => amount.ToString("N2", CultureInfo.GetCultureInfo("de-DE"));
     private static string ServiceLabel(Invoice invoice) => invoice.ServiceDate is DateOnly date ? $"Leistung: {date:dd.MM.yyyy}" : invoice.ServicePeriodStart is DateOnly start && invoice.ServicePeriodEnd is DateOnly end ? $"Leistungszeitraum: {start:dd.MM.yyyy}–{end:dd.MM.yyyy}" : "Leistungsdatum: fehlt";
     private static string? TaxIdLine(JsonElement? e) => e is null ? null : Text(e, "taxNumber", "TaxNumber") is { Length: > 0 } number ? $"Steuernummer: {number}" : Text(e, "vatId", "VatId") is { Length: > 0 } vat ? $"USt-IdNr.: {vat}" : null;
+    private static string? Prefixed(JsonElement? e, string prefix, params string[] names) => Text(e, names) is { Length: > 0 } value ? prefix + value : null;
     private static string JoinAddress(JsonElement? e)
     {
         if (e is null) return "";

@@ -3,6 +3,8 @@ package workshop.invoice;
 import com.fasterxml.jackson.databind.JsonNode;
 import com.fasterxml.jackson.databind.ObjectMapper;
 import org.mustangproject.Allowance;
+import org.mustangproject.BankDetails;
+import org.mustangproject.Contact;
 import org.mustangproject.Invoice;
 import org.mustangproject.Item;
 import org.mustangproject.Product;
@@ -178,6 +180,20 @@ public final class InvoiceTool {
         String taxNumber = optionalText(node, "taxNumber");
         if (vatId != null) party.setVATID(vatId);
         if (taxNumber != null) party.setTaxID(taxNumber);
+        if (isSeller) {
+            String email = optionalText(node, "email");
+            String phone = optionalText(node, "phone");
+            if (email != null) party.setEmail(email);
+            if (phone != null || email != null) party.setContact(new Contact(requiredText(node, "legalName"), phone, email));
+            String iban = optionalText(node, "iban");
+            String bic = optionalText(node, "bic");
+            if (iban != null) {
+                BankDetails bankDetails = new BankDetails(iban, bic);
+                String bankName = optionalText(node, "bankName");
+                if (bankName != null) bankDetails.setAccountName(bankName);
+                party.addBankDetails(bankDetails);
+            }
+        }
         if (isSeller && vatId == null && taxNumber == null) throw new IllegalArgumentException();
         return party;
     }
