@@ -267,8 +267,8 @@ public static class AttendanceReportService
                     var breaks = intervals.Sum(x => x.BreakSeconds);
                     var net = Math.Max(0, gross - breaks);
                     if (dayLeaves.Count == 0 && target == 0 && intervals.Count > 0) dayType = "Arbeitstag";
-                    var startAt = intervals.Count == 0 ? null : intervals.Min(x => x.StartedAt);
-                    var endAt = intervals.Count == 0 ? null : intervals.Max(x => x.EndedAt);
+                    DateTimeOffset? startAt = intervals.Count == 0 ? null : intervals.Min(x => x.StartedAt);
+                    DateTimeOffset? endAt = intervals.Count == 0 ? null : intervals.Max(x => x.EndedAt);
                     var hasOpen = intervals.Any(x => x.HasOpenAttendance);
                     int? delta = date <= cutoff ? net + leaveSeconds - target : null;
                     days.Add(new AttendanceExportDay(date, dayType, target, startAt, endAt, hasOpen, breaks, net, delta, leaveSeconds, date < today));
@@ -280,7 +280,7 @@ public static class AttendanceReportService
                     .SelectMany(request => days.Where(day => day.Date <= monthCutoff && request.StartDate <= day.Date && request.EndDate >= day.Date)
                         .Select(day => (request.Type, day.Date, Seconds: request.HoursPerDay is decimal hours ? (int)Math.Round(hours * 3600m) : day.TargetSeconds)))
                     .GroupBy(x => x.Type)
-                    .Select(x => new AttendanceExportLeaveTotal(LeaveLabel(x.Key), x.Select(y => y.Date).Distinct().Count(), x.Sum(y => y.Seconds)))
+                    .Select(x => new AttendanceExportLeaveTotal(LeaveLabel(x.Key), x.Where(y => y.Seconds > 0).Select(y => y.Date).Distinct().Count(), x.Sum(y => y.Seconds)))
                     .OrderBy(x => x.Type, StringComparer.CurrentCulture)
                     .ToList();
                 months.Add(new AttendanceExportMonth(employee.Id, $"{employee.FirstName} {employee.LastName}".Trim(), employee.EmployeeNumber,
@@ -329,7 +329,7 @@ public static class AttendanceReportService
     private static string[] DayValues(AttendanceExportDay day) =>
     [
         DayName(day.Date.DayOfWeek), day.Date.ToString("dd.MM.yyyy", CultureInfo.InvariantCulture), day.DayType,
-        Duration(day.TargetSeconds), day.ActualStart is DateTimeOffset start ? Local(start).ToString("HH:mm", CultureInfo.InvariantCulture) : "—",
+        day.TargetSeconds > 0 ? Duration(day.TargetSeconds) : "—", day.ActualStart is DateTimeOffset start ? Local(start).ToString("HH:mm", CultureInfo.InvariantCulture) : "—",
         day.HasOpenAttendance ? "offen" : day.ActualEnd is DateTimeOffset end ? (end == LocalBoundary(day.Date.AddDays(1)) ? "24:00" : Local(end).ToString("HH:mm", CultureInfo.InvariantCulture)) : "—",
         day.ActualStart is null ? (day.IsCompletedPastDay ? "00:00" : "—") : Duration(day.BreakSeconds),
         day.ActualStart is null ? (day.IsCompletedPastDay ? "00:00" : "—") : Duration(day.ActualNetSeconds),
@@ -348,7 +348,7 @@ public static class AttendanceReportService
         sheet.Cell(5, 4).Value = "Soll " + Duration(group.TargetSeconds); sheet.Cell(5, 6).Value = "Abwesenheit " + Duration(group.CreditedLeaveSeconds);
         sheet.Cell(5, 7).Value = "Ist netto " + Duration(group.ActualSeconds); sheet.Cell(5, 8).Value = "Saldo " + SignedDuration(group.MonthDeltaSeconds);
         sheet.Range(6, 1, 6, ExportHeaders.Length).Merge();
-        sheet.Cell(6, 1).Value = "Legende: — bei Soll = kein Soll · — bei Ist-Zeiten = keine Buchung";
+        sheet.Cell(6, 1).Value = "Legende: — bei Soll = kein Soll · — bei Ist-Zeiten = keine Buchung · Monatssaldo berücksichtigt genehmigte Abwesenheiten";
         for (var i = 0; i < ExportHeaders.Length; i++) sheet.Cell(7, i + 1).Value = ExportHeaders[i];
         for (var row = 0; row < group.Days.Count; row++)
         {
@@ -390,7 +390,8 @@ public static class AttendanceReportService
 
     private static string MonthName(int month) => CultureInfo.GetCultureInfo("de-DE").DateTimeFormat.GetMonthName(month);
 
-    private static void PdfHeaderCell(IContainer container) { container.Background(Colors.Grey.Darken3).PaddingVertical(4).PaddingHorizontal(3); }
+    private static IContainer PdfHeaderCell(IContainer container) =>
+        container.Background(Colors.Grey.Darken3).PaddingVertical(4).PaddingHorizontal(3);
     private static IContainer PdfBodyCell(IContainer container, bool alternate) =>
         (alternate ? container.Background(Colors.Grey.Lighten3) : container).BorderBottom(.7f).BorderColor(Colors.Grey.Lighten1).PaddingVertical(3).PaddingHorizontal(3);
 
@@ -421,7 +422,7 @@ public static class AttendanceReportService
                     block.Item().Text($"Werte bis {group.Cutoff:dd.MM.yyyy}");
                 });
             });
-            column.Item().PaddingTop(3).Text("Legende: — bei Soll = kein Soll · — bei Ist-Zeiten = keine Buchung").FontSize(6.5f);
+            column.Item().PaddingTop(3).Text("Legende: — bei Soll = kein Soll · — bei Ist-Zeiten = keine Buchung · Monatssaldo berücksichtigt genehmigte Abwesenheiten (z. B. Urlaub/Krankheit).").FontSize(6.5f);
         });
     }
 
