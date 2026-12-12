@@ -48,7 +48,14 @@ public static class LetterEndpoints
     private static bool Ids(ITenantContext t,out Guid tenant,out Guid user){tenant=t.TenantId??Guid.Empty;user=t.UserId??Guid.Empty;return tenant!=Guid.Empty&&user!=Guid.Empty;}
     private static Task<bool> Permission(WorkshopDbContext db,Guid tenant,Guid user,string code,CancellationToken ct)=>db.Memberships.AnyAsync(m=>m.TenantId==tenant&&m.UserId==user&&m.IsActive&&m.Roles.Any(r=>r.Name=="Owner / Administrator"||r.Permissions.Any(p=>p.Code==code)),ct);
     private static async Task<bool> Allowed(ITenantContext t,WorkshopDbContext db,string p,CancellationToken ct)=>Ids(t,out var tenant,out var user)&&await Permission(db,tenant,user,p,ct);
-    private static Task<bool> Enabled(ITenantContext t,WorkshopDbContext db,CancellationToken ct)=>t.TenantId is Guid id?db.LetterSettings.AsNoTracking().Where(x=>x.TenantId==id).Select(x=>x.Enabled).SingleOrDefaultAsync(ct):Task.FromResult(false);
+    private static async Task<bool> Enabled(ITenantContext t,WorkshopDbContext db,CancellationToken ct)
+    {
+        if (t.TenantId is not Guid id) return false;
+        return await db.LetterSettings.AsNoTracking()
+            .Where(x => x.TenantId == id)
+            .Select(x => (bool?)x.Enabled)
+            .SingleOrDefaultAsync(ct) ?? true;
+    }
     private static async Task<LetterSettings> Settings(WorkshopDbContext db,Guid tenant,CancellationToken ct){var s=await db.LetterSettings.SingleOrDefaultAsync(x=>x.TenantId==tenant,ct);if(s!=null)return s;s=new LetterSettings{TenantId=tenant,CompanyName=""};db.LetterSettings.Add(s);await db.SaveChangesAsync(ct);return s;}
     private static string Ser<T>(T x)=>JsonSerializer.Serialize(x,Json);
     private static string? Clean(string? x)=>string.IsNullOrWhiteSpace(x)?null:x.Normalize(NormalizationForm.FormC).Trim();
