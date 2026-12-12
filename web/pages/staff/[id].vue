@@ -4,7 +4,7 @@ import { useAuthStore } from '~/stores/auth'
 import { HubConnectionBuilder, LogLevel, type HubConnection } from '@microsoft/signalr'
 
 type Employee = {
-  id: string; firstName: string; lastName: string; employeeNumber: string; phone: string | null
+  id: string; userId: string; loginEmail?: string | null; firstName: string; lastName: string; employeeNumber: string; phone: string | null
   jobTitle: string | null; status: 'Active' | 'Inactive' | 'OnLeave'; weeklyTargetHours: number; employmentStartDate: string
   employmentEndDate: string | null; workScheduleType: 'Daily' | 'Weekly' | 'Monthly'; workScheduleHours: number
   workingDaysMask: number; qualifications: string | null; internalNotes: string | null
@@ -18,6 +18,14 @@ const locations = ref<Location[]>([])
 const loading = ref(true)
 const error = ref('')
 const canManage = computed(() => Boolean(auth.me?.permissions.includes('employees.manage') || auth.me?.roles.some(role => role.toLowerCase() === 'owner / administrator')))
+const isSelf = computed(() => Boolean(employee.value && auth.me?.userId === employee.value.userId))
+const canViewLoginAccess = computed(() => canManage.value || isSelf.value)
+const loginEmail = computed(() => isSelf.value ? auth.me?.email || '' : employee.value?.loginEmail || '')
+const loginEditing = ref(false)
+const savingLogin = ref(false)
+const loginError = ref('')
+const loginSuccess = ref('')
+const loginForm = reactive({ email: '', currentPassword: '' })
 const personalEditing = ref(false)
 const employmentEditing = ref(false)
 const savingPersonal = ref(false)
@@ -157,6 +165,52 @@ async function savePersonal() {
   } catch (e: any) { personalError.value = e.message || 'Persönliche Angaben konnten nicht gespeichert werden.' }
   finally { savingPersonal.value = false }
 }
+function beginLoginEdit() {
+  loginForm.email = loginEmail.value
+  loginForm.currentPassword = ''
+  loginError.value = ''
+  loginSuccess.value = ''
+  loginEditing.value = true
+}
+function cancelLoginEdit() {
+  loginForm.email = loginEmail.value
+  loginForm.currentPassword = ''
+  loginError.value = ''
+  loginSuccess.value = ''
+  loginEditing.value = false
+}
+async function saveLoginEmail() {
+  if (!employee.value || (!canManage.value && !isSelf.value) || savingLogin.value) return
+  loginError.value = ''
+  loginSuccess.value = ''
+  const email = loginForm.email.trim()
+  if (!email) { loginError.value = 'Bitte eine E-Mail-Adresse eingeben.'; return }
+  if (isSelf.value && !loginForm.currentPassword) { loginError.value = 'Bitte zur Bestätigung dein aktuelles Passwort eingeben.'; return }
+  savingLogin.value = true
+  try {
+    if (isSelf.value) {
+      const result = await apiFetch<{ email: string }>('/account/email', {
+        method: 'PUT',
+        body: { email, currentPassword: loginForm.currentPassword },
+      })
+      if (auth.me) auth.me.email = result.email
+      employee.value.loginEmail = result.email
+      loginForm.email = result.email
+    } else {
+      const result = await apiFetch<Employee>(`/employees/${route.params.id}`, {
+        method: 'PATCH',
+        body: { loginEmail: email },
+      })
+      employee.value.loginEmail = result.loginEmail ?? email
+      loginForm.email = employee.value.loginEmail
+    }
+    loginForm.currentPassword = ''
+    loginEditing.value = false
+    loginSuccess.value = 'Login-E-Mail-Adresse wurde gespeichert.'
+  } catch (e: any) {
+    loginError.value = e.message || 'Login-E-Mail-Adresse konnte nicht gespeichert werden.'
+  } finally { savingLogin.value = false }
+}
 async function saveEmployment() {
   if (!canManage.value || !employee.value) return
   employmentError.value = ''; employmentSuccess.value = ''
@@ -189,6 +243,20 @@ async function saveEmployment() {
         </form>
         <dl v-else class="detail-grid"><div><dt>Vor- und Nachname</dt><dd>{{ employee.firstName }} {{ employee.lastName }}</dd></div><div><dt>Telefon</dt><dd>{{ employee.phone || '—' }}</dd></div><div><dt>Jobtitel</dt><dd>{{ employee.jobTitle || '—' }}</dd></div></dl>
         <p v-if="personalSuccess" class="success-message" role="status">{{ personalSuccess }}</p>
+      </section>
+
+      <section v-if="canViewLoginAccess" class="card">
+        <div class="section-head"><div><span class="kicker">Kontozugang</span><h2>Login-Zugang</h2></div><button v-if="!loginEditing && canManage" class="edit-link" type="button" @click="beginLoginEdit">Bearbeiten</button></div>
+        <p class="login-explanation">Diese E-Mail-Adresse ist die Anmeldeadresse für den Login-Zugang der Person.</p>
+        <form v-if="loginEditing && canManage" class="form-grid" @submit.prevent="saveLoginEmail">
+          <label class="wide">Login-E-Mail-Adresse<input v-model="loginForm.email" type="email" required maxlength="320" autocomplete="email"></label>
+          <label v-if="isSelf" class="wide">Aktuelles Passwort<input v-model="loginForm.currentPassword" type="password" required autocomplete="current-password"></label>
+          <p v-if="loginError" class="form-message error" role="alert">{{ loginError }}</p>
+          <div class="form-actions"><button type="button" class="secondary-button" :disabled="savingLogin" @click="cancelLoginEdit">Abbrechen</button><button class="primary" :disabled="savingLogin">{{ savingLogin ? 'Speichert…' : 'Speichern' }}</button></div>
+        </form>
+        <dl v-else class="detail-grid"><div><dt>Login-E-Mail-Adresse</dt><dd>{{ loginEmail || 'Keine Login-E-Mail-Adresse hinterlegt' }}</dd></div></dl>
+        <p v-if="isSelf && !canManage && !loginEditing" class="login-settings-link">Ändere deine Login-E-Mail-Adresse in den <NuxtLink to="/settings">Kontoeinstellungen</NuxtLink>.</p>
+        <p v-if="loginSuccess" class="success-message" role="status">{{ loginSuccess }}</p>
       </section>
 
       <section class="card">
@@ -248,6 +316,6 @@ async function saveEmployment() {
 </template>
 
 <style scoped lang="scss">
-.page-head{margin-bottom:22px}.back{display:inline-flex;align-items:center;min-height:40px;color:#146f73;font-size:12px;font-weight:800;text-decoration:none;margin-bottom:12px}.kicker{display:block;font-size:10px;letter-spacing:.13em;text-transform:uppercase;color:#96a2a8;font-weight:850}.page-head h1{font-size:26px;margin:7px 0;letter-spacing:-.04em}.page-head p{margin:0;color:#7c8990;font-size:12px}.card,.state,.notice{background:#fff;border:1px solid #e6ebed;border-radius:10px;padding:20px;margin-bottom:14px}.identity-card{display:flex;align-items:center;gap:15px}.avatar{flex:none;width:54px;height:54px;border-radius:50%;display:grid;place-items:center;background:#e0eeee;color:#146f73;font-weight:850;font-size:16px}.identity-copy h2{font-size:17px;margin:0 0 5px}.identity-copy p{font-size:12px;color:#7c8990;margin:0 0 9px}.section-head{display:flex;align-items:center;justify-content:space-between;gap:14px;margin-bottom:17px}.section-head h2{font-size:16px;margin:5px 0 0}.edit-link{min-height:42px;border:1px solid #dfe6e8;border-radius:7px;background:#fff;color:#146f73;padding:8px 13px;font-size:12px;font-weight:800;cursor:pointer}.badge{display:inline-flex;align-items:center;min-height:25px;padding:4px 9px;border-radius:6px;font-size:11px;font-weight:800}.badge.active{background:#e5f3eb;color:#357653}.badge.leave{background:#fff2d6;color:#805d15}.badge.inactive{background:#f1f2f3;color:#69767c}.detail-grid{display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:16px 24px;margin:0}.detail-grid div{min-width:0;border-bottom:1px solid #eef1f2;padding-bottom:12px}.detail-grid dt{color:#89969b;font-size:11px;margin-bottom:5px}.detail-grid dd{margin:0;color:#394b53;font-size:13px;font-weight:700;overflow-wrap:anywhere}.detail-grid dd.multiline{white-space:pre-wrap;font-weight:500;line-height:1.5}.form-grid{display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:15px}.form-grid label{display:grid;align-content:start;gap:6px;color:#566971;font-size:12px;font-weight:750}.form-grid label span{font-weight:500;color:#89969b}.form-grid input,.form-grid select,.form-grid textarea{width:100%;box-sizing:border-box;min-height:44px;border:1px solid #d7e0e2;border-radius:7px;padding:10px 11px;background:#fff;color:#34464e;font:inherit;font-weight:500}.form-grid textarea{resize:vertical;min-height:88px}.wide,.working-days,.form-message,.form-actions{grid-column:1/-1}.working-days{min-width:0;border:0;padding:0;margin:0}.working-days legend{font-size:12px;color:#566971;font-weight:750;margin-bottom:7px}.working-days>div{display:flex;flex-wrap:wrap;gap:7px}.working-days button{min-width:48px;min-height:44px;border:1px solid #d7e0e2;border-radius:7px;background:#fff;color:#63757c;font-size:12px;font-weight:800;cursor:pointer}.working-days button.selected{border-color:#9bc4c4;background:#e4f1f1;color:#146f73}.form-actions{display:flex;justify-content:flex-end;gap:10px}.primary,.secondary-button{display:inline-flex;align-items:center;justify-content:center;min-height:44px;border-radius:7px;padding:9px 16px;font-size:12px;font-weight:800;cursor:pointer}.primary{border:0;background:#146f73;color:#fff}.secondary-button{border:1px solid #dfe6e8;background:#fff;color:#566971}.primary:disabled,.secondary-button:disabled{opacity:.55;cursor:wait}.state{padding:30px;color:#73838a;font-size:13px}.notice.error,.form-message.error{background:#fff1ee;color:#a64e40;font-size:12px}.notice button{min-height:36px;border:0;background:none;color:inherit;text-decoration:underline;font-weight:800;cursor:pointer}.form-message{padding:10px 12px;border-radius:7px;margin:0}.success-message{color:#357653;background:#eaf5ee;border-radius:7px;padding:11px 12px;font-size:12px;margin:14px 0 0}@media(max-width:620px){.card{padding:16px}.detail-grid,.form-grid{grid-template-columns:1fr}.form-actions{display:grid;grid-template-columns:1fr 1fr}.primary,.secondary-button{width:100%;box-sizing:border-box}.identity-card{align-items:flex-start}.page-head h1{font-size:23px}}
+.page-head{margin-bottom:22px}.back{display:inline-flex;align-items:center;min-height:40px;color:#146f73;font-size:12px;font-weight:800;text-decoration:none;margin-bottom:12px}.kicker{display:block;font-size:10px;letter-spacing:.13em;text-transform:uppercase;color:#96a2a8;font-weight:850}.page-head h1{font-size:26px;margin:7px 0;letter-spacing:-.04em}.page-head p{margin:0;color:#7c8990;font-size:12px}.card,.state,.notice{background:#fff;border:1px solid #e6ebed;border-radius:10px;padding:20px;margin-bottom:14px}.identity-card{display:flex;align-items:center;gap:15px}.avatar{flex:none;width:54px;height:54px;border-radius:50%;display:grid;place-items:center;background:#e0eeee;color:#146f73;font-weight:850;font-size:16px}.identity-copy h2{font-size:17px;margin:0 0 5px}.identity-copy p{font-size:12px;color:#7c8990;margin:0 0 9px}.section-head{display:flex;align-items:center;justify-content:space-between;gap:14px;margin-bottom:17px}.section-head h2{font-size:16px;margin:5px 0 0}.edit-link{min-height:42px;border:1px solid #dfe6e8;border-radius:7px;background:#fff;color:#146f73;padding:8px 13px;font-size:12px;font-weight:800;cursor:pointer}.badge{display:inline-flex;align-items:center;min-height:25px;padding:4px 9px;border-radius:6px;font-size:11px;font-weight:800}.badge.active{background:#e5f3eb;color:#357653}.badge.leave{background:#fff2d6;color:#805d15}.badge.inactive{background:#f1f2f3;color:#69767c}.detail-grid{display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:16px 24px;margin:0}.detail-grid div{min-width:0;border-bottom:1px solid #eef1f2;padding-bottom:12px}.detail-grid dt{color:#89969b;font-size:11px;margin-bottom:5px}.detail-grid dd{margin:0;color:#394b53;font-size:13px;font-weight:700;overflow-wrap:anywhere}.detail-grid dd.multiline{white-space:pre-wrap;font-weight:500;line-height:1.5}.form-grid{display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:15px}.form-grid label{display:grid;align-content:start;gap:6px;color:#566971;font-size:12px;font-weight:750}.form-grid label span{font-weight:500;color:#89969b}.form-grid input,.form-grid select,.form-grid textarea{width:100%;box-sizing:border-box;min-height:44px;border:1px solid #d7e0e2;border-radius:7px;padding:10px 11px;background:#fff;color:#34464e;font:inherit;font-weight:500}.form-grid textarea{resize:vertical;min-height:88px}.wide,.working-days,.form-message,.form-actions{grid-column:1/-1}.working-days{min-width:0;border:0;padding:0;margin:0}.working-days legend{font-size:12px;color:#566971;font-weight:750;margin-bottom:7px}.working-days>div{display:flex;flex-wrap:wrap;gap:7px}.working-days button{min-width:48px;min-height:44px;border:1px solid #d7e0e2;border-radius:7px;background:#fff;color:#63757c;font-size:12px;font-weight:800;cursor:pointer}.working-days button.selected{border-color:#9bc4c4;background:#e4f1f1;color:#146f73}.form-actions{display:flex;justify-content:flex-end;gap:10px}.primary,.secondary-button{display:inline-flex;align-items:center;justify-content:center;min-height:44px;border-radius:7px;padding:9px 16px;font-size:12px;font-weight:800;cursor:pointer}.primary{border:0;background:#146f73;color:#fff}.secondary-button{border:1px solid #dfe6e8;background:#fff;color:#566971}.primary:disabled,.secondary-button:disabled{opacity:.55;cursor:wait}.state{padding:30px;color:#73838a;font-size:13px}.notice.error,.form-message.error{background:#fff1ee;color:#a64e40;font-size:12px}.notice button{min-height:36px;border:0;background:none;color:inherit;text-decoration:underline;font-weight:800;cursor:pointer}.form-message{padding:10px 12px;border-radius:7px;margin:0}.success-message{color:#357653;background:#eaf5ee;border-radius:7px;padding:11px 12px;font-size:12px;margin:14px 0 0}.login-explanation,.login-settings-link{margin:0 0 16px;color:#687980;font-size:12px;line-height:1.5}.login-settings-link{margin:14px 0 0}.login-settings-link a{color:#146f73;font-weight:800;text-underline-offset:3px}@media(max-width:620px){.card{padding:16px}.detail-grid,.form-grid{grid-template-columns:1fr}.form-actions{display:grid;grid-template-columns:1fr 1fr}.primary,.secondary-button{width:100%;box-sizing:border-box}.identity-card{align-items:flex-start}.page-head h1{font-size:23px}}
 .extra-card .section-head h2{margin-bottom:4px}.attendance-link{white-space:nowrap}.time-summary{display:grid;grid-template-columns:repeat(3,minmax(0,1fr));gap:12px;margin:14px 0}.time-summary>div{display:grid;gap:6px;padding:13px;background:#f6faf9;border-radius:8px}.time-summary small,.time-row small{color:#829096;font-size:11px}.time-summary strong{font-size:17px;color:#34464e}.time-list{display:grid;gap:0;margin:8px 0 15px}.time-row{display:grid;grid-template-columns:110px 1fr 100px;align-items:center;gap:10px;padding:11px 0;border-bottom:1px solid #eef1f2;font-size:12px;color:#64757c}.time-row strong{color:#34464e}.muted{color:#7c8990;font-size:12px;margin:12px 0}.assigned-cards{display:grid;gap:8px;margin:14px 0}.assigned-card{display:flex;align-items:center;justify-content:space-between;gap:12px;padding:12px;background:#f6faf9;border-radius:8px}.assigned-card strong,.assigned-card small{display:block}.assigned-card strong{font-size:12px;color:#34464e}.assigned-card small{font-size:11px;color:#829096;margin-top:4px}.danger-link,.cancel-button{min-height:40px;border:0;background:none;color:#a64e40;font-size:12px;font-weight:800;cursor:pointer}.assignment-controls{display:flex;align-items:center;gap:10px;margin-top:14px}.assignment-controls select{flex:1;min-width:180px;min-height:44px;border:1px solid #d7e0e2;border-radius:7px;background:#fff;padding:9px 11px;font:inherit;color:#34464e}.assignment-waiting,.assignment-success,.assignment-message{margin-top:14px;padding:13px;border-radius:8px;font-size:12px}.assignment-waiting{display:grid;gap:4px;background:#fff5dc;color:#765617}.assignment-waiting span{font-size:11px}.assignment-success{background:#e5f3eb;color:#357653}.assignment-message{background:#f1f2f3;color:#647178}.inline-error{padding:10px 12px;border-radius:7px;background:#fff1ee;color:#a64e40;font-size:12px}.inline-error button{margin-left:5px;border:0;background:none;color:inherit;text-decoration:underline;font-weight:800;cursor:pointer}.danger-zone{display:flex;justify-content:space-between;align-items:center;gap:18px;border-color:#f0d4cd;background:#fffaf8}.danger-zone h2{font-size:16px;margin:6px 0}.danger-zone p{max-width:730px;margin:0;color:#8c6259;font-size:12px;line-height:1.5}.danger-kicker{color:#b45743}.danger-button{min-height:44px;border:1px solid #bd5b4d;border-radius:7px;background:#bd5b4d;color:#fff;padding:10px 14px;font-size:12px;font-weight:800;cursor:pointer;white-space:nowrap}.danger-button:disabled{opacity:.55;cursor:not-allowed}.modal-backdrop{position:fixed;inset:0;z-index:100;display:grid;place-items:center;padding:20px;background:rgba(19,38,44,.52)}.modal{position:relative;width:min(100%,540px);max-height:calc(100vh - 40px);overflow:auto;border-radius:14px;background:#fff;padding:26px;box-shadow:0 24px 70px rgba(20,50,60,.3)}.modal-close{position:absolute;right:16px;top:12px;min-width:40px;min-height:40px;border:0;background:none;color:#8a969a;font-size:25px;cursor:pointer}.delete-modal h2{font-size:19px;margin:7px 0 12px}.delete-modal p{color:#687980;font-size:12px;line-height:1.55}.delete-modal .warning-box{padding:12px;border:1px solid #efc6bd;border-radius:7px;background:#fff1ee;color:#9e5144}.delete-modal label{display:grid;gap:7px;margin-top:16px;color:#607079;font-size:12px;font-weight:800}.delete-modal label strong{color:#b45743}.delete-modal input{min-height:44px;border:1px solid #dfe6e8;border-radius:7px;padding:10px 11px;font:inherit}.delete-modal .modal-actions{display:flex;justify-content:flex-end;gap:10px;margin-top:20px}.sr-only{position:absolute;width:1px;height:1px;padding:0;margin:-1px;overflow:hidden;clip:rect(0,0,0,0);white-space:nowrap;border:0}@media(max-width:620px){.time-summary{grid-template-columns:1fr 1fr}.time-row{grid-template-columns:80px 1fr;gap:6px}.time-row small{grid-column:2}.section-head{align-items:flex-start}.attendance-link{font-size:11px;padding:8px}.assignment-controls{align-items:stretch;flex-direction:column}.assignment-controls select{width:100%;box-sizing:border-box}.danger-zone{align-items:flex-start;flex-direction:column}.danger-button{width:100%}.delete-modal{padding:22px 18px}.delete-modal .modal-actions{display:grid;grid-template-columns:1fr 1fr}}
 </style>

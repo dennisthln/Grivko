@@ -69,7 +69,7 @@ public sealed record AttendanceReportBreak(DateTimeOffset StartedAt, DateTimeOff
 public static class AttendanceReportService
 {
     private static readonly TimeZoneInfo Berlin = TimeZoneInfo.FindSystemTimeZoneById("Europe/Berlin");
-    private static readonly string[] ExportHeaders = ["Tag", "Datum", "Tagestyp", "Soll", "Ist-Beginn", "Ist-Ende", "Pause", "Ist netto", "+/-"];
+    private static readonly string[] ExportHeaders = ["Tag", "Datum", "Tagestyp", "Soll", "Startzeit", "Endzeit", "Pause", "Ist netto", "Differenz"];
 
     public static async Task<AttendanceReport> BuildAsync(WorkshopDbContext db, Guid tenantId, DateOnly? from, DateOnly? to, Guid? employeeId, CancellationToken ct)
     {

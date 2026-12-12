@@ -5,6 +5,7 @@ using MediatR;
 using System.Security.Cryptography;
 using System.Text;
 using System.Text.Json;
+using System.Text.Json.Serialization;
 using Npgsql;
 using Workshop.Api.Domain;
 using Workshop.Api.Infrastructure;
@@ -464,7 +465,11 @@ public static class CoreEndpoints
             if (!await HasPermissionAsync(tenant, db, "employees.read", ct)) return Results.Forbid();
             var canManage = await HasPermissionAsync(tenant, db, "employees.manage", ct);
             var employee = await db.Employees.AsNoTracking().Include(x => x.Location).SingleOrDefaultAsync(x => x.Id == id && x.TenantId == tenant.TenantId, ct);
-            return employee is null ? Results.NotFound() : Results.Ok(EmployeeDto.From(employee, canManage));
+            if (employee is null) return Results.NotFound();
+            var dto = EmployeeDto.From(employee, canManage);
+            if (!canManage) return Results.Ok(dto);
+            var loginEmail = await db.Users.AsNoTracking().Where(x => x.Id == employee.UserId).Select(x => x.Email).SingleOrDefaultAsync(ct);
+            return Results.Ok(dto with { LoginEmail = loginEmail });
         }).WithTags("Employees");
         api.MapPatch("/employees/{id:guid}", async (Guid id, UpdateEmployeeRequest request, ITenantContext tenant, WorkshopDbContext db, CancellationToken ct) =>
         {
@@ -473,6 +478,32 @@ public static class CoreEndpoints
             if (employee is null) return Results.NotFound();
             if (request.FirstName is not null && (string.IsNullOrWhiteSpace(request.FirstName) || request.FirstName.Length > 100) || request.LastName is not null && (string.IsNullOrWhiteSpace(request.LastName) || request.LastName.Length > 100) || request.EmployeeNumber is not null && (string.IsNullOrWhiteSpace(request.EmployeeNumber) || request.EmployeeNumber.Length > 50)) return Results.BadRequest(new { code = "invalid_employee_data" });
             if (!TryOptionalString(request.Phone, 50, out var phone, out var phonePresent) || !TryOptionalString(request.JobTitle, 100, out var jobTitle, out var jobTitlePresent) || !TryOptionalString(request.Qualifications, 4000, out var qualifications, out var qualificationsPresent) || !TryOptionalString(request.InternalNotes, 4000, out var internalNotes, out var notesPresent) || !TryOptionalGuid(request.LocationId, out var locationId, out var locationPresent) || !TryOptionalDate(request.EmploymentEndDate, out var employmentEndDate, out var endDatePresent)) return Results.BadRequest(new { code = "invalid_employee_data" });
+            var loginEmailPresent = request.LoginEmail.ValueKind != JsonValueKind.Undefined;
+            string? normalizedLoginEmail = null;
+            User? linkedUser = null;
+            if (loginEmailPresent)
+            {
+                if (request.LoginEmail.ValueKind != JsonValueKind.String) return Results.BadRequest(new { code = "invalid_login_email", message = "Eine gültige Login-E-Mail-Adresse ist erforderlich." });
+                var rawEmail = request.LoginEmail.GetString();
+                normalizedLoginEmail = rawEmail?.Trim().ToLowerInvariant();
+                if (string.IsNullOrWhiteSpace(normalizedLoginEmail) || normalizedLoginEmail.Length > 320) return Results.BadRequest(new { code = "invalid_login_email", message = "Die Login-E-Mail-Adresse darf nicht leer sein und höchstens 320 Zeichen lang sein." });
+                try
+                {
+                    var parsedEmail = new System.Net.Mail.MailAddress(normalizedLoginEmail);
+                    if (!string.Equals(parsedEmail.Address, normalizedLoginEmail, StringComparison.Ordinal)) throw new FormatException();
+                }
+                catch (FormatException)
+                {
+                    return Results.BadRequest(new { code = "invalid_login_email", message = "Bitte eine gültige Login-E-Mail-Adresse angeben." });
+                }
+
+                if (employee.UserId == tenant.UserId) return Results.Conflict(new { code = "use_account_email_endpoint", message = "Ändere deine eigene Login-E-Mail unter /account/email. Dafür ist dein aktuelles Passwort erforderlich." });
+                linkedUser = await db.Users.SingleOrDefaultAsync(x => x.Id == employee.UserId, ct);
+                if (linkedUser is null) return Results.Conflict(new { code = "employee_account_missing", message = "Für diesen Mitarbeiter wurde kein verknüpftes Benutzerkonto gefunden." });
+                if (!await db.Memberships.AnyAsync(x => x.UserId == linkedUser.Id && x.TenantId == employee.TenantId, ct)) return Results.Conflict(new { code = "employee_account_not_linked_to_tenant", message = "Das Benutzerkonto ist nicht mit der Werkstatt dieses Mitarbeiters verknüpft." });
+                if (await db.Memberships.AnyAsync(x => x.UserId == linkedUser.Id && x.TenantId != employee.TenantId, ct)) return Results.Conflict(new { code = "shared_account_email_change_forbidden", message = "Die Login-E-Mail dieses Kontos kann nicht geändert werden, weil das Konto auch in einer anderen Werkstatt verwendet wird." });
+                if (await db.Users.AnyAsync(x => x.Id != linkedUser.Id && x.Email.ToLower() == normalizedLoginEmail, ct)) return Results.Conflict(new { code = "login_email_in_use", message = "Diese Login-E-Mail-Adresse wird bereits verwendet." });
+            }
             if (request.WeeklyTargetHours is decimal weekly && (weekly < 0 || weekly > 168) || request.WorkScheduleHours is decimal schedule && (schedule < 0 || schedule > 744) || request.WorkingDaysMask is int days && (days < 0 || days > 127) || request.Status is EmploymentStatus st && !Enum.IsDefined(st) || request.WorkScheduleType is WorkScheduleType scheduleType && !Enum.IsDefined(scheduleType) || endDatePresent && employmentEndDate is DateOnly end && end < (request.EmploymentStartDate ?? employee.EmploymentStartDate)) return Results.BadRequest(new { code = "invalid_employee_data" });
             Location? updatedLocation = null;
             Membership? employeeMembership = null;
@@ -489,7 +520,9 @@ public static class CoreEndpoints
             }
             if (request.EmployeeNumber is not null && await db.Employees.AnyAsync(x => x.TenantId == tenant.TenantId && x.Id != id && x.EmployeeNumber == request.EmployeeNumber.Trim(), ct)) return Results.Conflict(new { code = "employee_number_exists" });
             employee.FirstName = request.FirstName?.Trim() ?? employee.FirstName; employee.LastName = request.LastName?.Trim() ?? employee.LastName; employee.EmployeeNumber = request.EmployeeNumber?.Trim() ?? employee.EmployeeNumber; if (phonePresent) employee.Phone = phone; if (jobTitlePresent) employee.JobTitle = jobTitle; employee.Status = request.Status ?? employee.Status; if (locationPresent) { employee.LocationId = locationId; employee.Location = updatedLocation; employeeMembership!.LocationId = locationId; } employee.WeeklyTargetHours = request.WeeklyTargetHours ?? employee.WeeklyTargetHours; employee.WorkScheduleType = request.WorkScheduleType ?? employee.WorkScheduleType; employee.WorkScheduleHours = request.WorkScheduleHours ?? employee.WorkScheduleHours; employee.WorkingDaysMask = request.WorkingDaysMask ?? employee.WorkingDaysMask; employee.EmploymentStartDate = request.EmploymentStartDate ?? employee.EmploymentStartDate; if (endDatePresent) employee.EmploymentEndDate = employmentEndDate; if (qualificationsPresent) employee.Qualifications = qualifications; if (notesPresent) employee.InternalNotes = internalNotes; employee.UpdatedAt = DateTimeOffset.UtcNow;
-            var user = await db.Users.SingleOrDefaultAsync(x => x.Id == employee.UserId, ct); if (user is not null && request.FirstName is not null || user is not null && request.LastName is not null) user!.DisplayName = $"{employee.FirstName} {employee.LastName}".Trim();
+            linkedUser ??= await db.Users.SingleOrDefaultAsync(x => x.Id == employee.UserId, ct);
+            if (linkedUser is not null && (request.FirstName is not null || request.LastName is not null)) linkedUser.DisplayName = $"{employee.FirstName} {employee.LastName}".Trim();
+            if (loginEmailPresent) linkedUser!.Email = normalizedLoginEmail!;
             await db.SaveChangesAsync(ct); return Results.Ok(EmployeeDto.From(employee, true));
         }).WithTags("Employees");
         api.MapDelete("/employees/{id:guid}", async (Guid id, [FromBody] DeleteEmployeeRequest request, ITenantContext tenant, WorkshopDbContext db, CancellationToken ct) =>
