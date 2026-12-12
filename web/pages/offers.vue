@@ -15,8 +15,10 @@ type Offer = { id: string; offerNumber?: string|null; customerId: string; custom
 type DraftLine = { type: string; description: string; quantity: string; unit: string; unitNet: string; discountKind: 'None'|'Percent'|'Amount'; discountValue: string; taxCategory: Category|''; taxRate: string; taxReason: string }
 type Draft = { customerId: string; workOrderId: string; offerDate: string; validUntil: string; templateKey: string; notes: string; items: DraftLine[] }
 const auth = useAuthStore()
-const canRead = computed(() => Boolean(auth.me?.permissions.includes('billing.read')))
-const canDraft = computed(() => Boolean(auth.me?.permissions.includes('billing.draft.manage')))
+const isBillingOwner = computed(() => Boolean(auth.me?.roles.includes('Owner / Administrator')))
+const hasBillingPermission = (permissions: string[]) => Boolean(auth.me && (isBillingOwner.value || permissions.some(permission => auth.me!.permissions.includes(permission))))
+const canRead = computed(() => hasBillingPermission(['billing.read', 'billing.draft.manage', 'billing.manage']))
+const canDraft = computed(() => hasBillingPermission(['billing.draft.manage', 'billing.manage']))
 const offers = ref<Offer[]>([]), templates = ref<Template[]>([]), customers = ref<Customer[]>([]), workOrders = ref<WorkOrder[]>([])
 const profile = ref<Profile|null>(null)
 const loading = ref(false), failed = ref(false), saving = ref(false), bootFailed = ref(false), profileLoadFailed = ref(false)
@@ -26,7 +28,7 @@ const editorOpen = ref(false), selected = ref<Offer|null>(null), previewUrl = re
 const editing = ref<Offer|null>(null)
 const finalizeAcknowledged = ref(false)
 const form = reactive<Draft>(emptyDraft())
-const canFinalize = computed(() => Boolean(auth.me?.permissions.includes('billing.finalize')))
+const canFinalize = computed(() => hasBillingPermission(['billing.finalize', 'billing.manage']))
 const profileReady = computed(() => Boolean(profile.value?.taxRegime && profile.value.taxRegime !== 'Unconfigured'))
 const taxOptions = computed(() => {
   if (!profile.value || profile.value.taxRegime === 'Unconfigured') return [{key:'StandardRate' as Category,label:'Regelsteuersatz'},{key:'ReducedRate' as Category,label:'Ermäßigter Steuersatz'},{key:'SmallBusiness19' as Category,label:'§ 19 Kleinunternehmer'}]
