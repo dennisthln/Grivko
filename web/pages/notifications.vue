@@ -12,7 +12,7 @@ onMounted(load)
 </script>
 <template>
   <BackofficeFrame>
-    <div class="head"><div><span>POSTFACH</span><h1>Benachrichtigungen</h1><p>Wichtige Änderungen aus Aufträgen, Aufgaben und dem Werkstattbetrieb.</p></div><button class="secondary" :disabled="!unread" @click="markAll">Alle als gelesen markieren</button></div>
+    <div class="head"><div><span>POSTFACH</span><h1>Benachrichtigungen</h1><p>Wichtige Änderungen aus Aufträgen, Aufgaben und dem Betrieb.</p></div><button class="secondary" :disabled="!unread" @click="markAll">Alle als gelesen markieren</button></div>
     <p v-if="error" class="error">{{ error }}</p>
     <section class="panel"><div v-if="loading" class="empty">Benachrichtigungen werden geladen…</div><div v-else-if="!notifications.length" class="empty">Keine Benachrichtigungen vorhanden.</div><button v-for="item in notifications" v-else :key="item.id" class="notification" :class="{ unread: !item.readAt }" @click="markRead(item)"><span class="dot" :class="item.type"></span><span class="content"><strong>{{ item.title }}</strong><small>{{ typeLabels[item.type] || item.type }} · {{ new Date(item.createdAt).toLocaleString('de-DE') }}</small><p>{{ item.message }}</p></span><span v-if="!item.readAt" class="badge">Neu</span></button></section>
   </BackofficeFrame>

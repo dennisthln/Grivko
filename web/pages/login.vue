@@ -32,14 +32,14 @@ async function submit() {
         </div>
         <div class="brand-text">
           <span class="brand-title">Werkstatt<span class="brand-accent">OS</span></span>
-          <span class="brand-subtitle">Werkstattverwaltung & Service-Terminal</span>
+          <span class="brand-subtitle">Betriebsplattform & Service-Terminal</span>
         </div>
       </div>
 
       <!-- Welcome Copy -->
       <div class="login-intro">
         <h2>Willkommen zurück</h2>
-        <p>Melde dich mit deinen Werkstatt-Zugangsdaten an.</p>
+        <p>Melde dich mit den Zugangsdaten deines Betriebs an.</p>
       </div>
 
       <!-- Error Alert -->

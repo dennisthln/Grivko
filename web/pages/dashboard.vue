@@ -119,7 +119,7 @@ const formatDuration = (seconds: number) => {
       <UiStatCard
         title="Offene Aufgaben"
         :value="stats.openTasks"
-        subtext="Operative Werkstatt-TODOs"
+        subtext="Offene operative Aufgaben"
         tone="purple"
         icon="tasks"
       />

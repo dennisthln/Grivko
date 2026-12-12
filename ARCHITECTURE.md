@@ -2,7 +2,7 @@
 
 ## 1. Functional specification
 
-The product is a multi-tenant operational system. A tenant (company) owns locations, memberships, customers, vehicles, work orders, stock, documents, and financial records. Every request resolves a tenant context from the authenticated membership; repositories and database policies must scope reads and writes to that tenant.
+The product is a multi-tenant, industry-neutral operations platform for service businesses. A tenant (company) owns locations, memberships, customers, assets, work, schedules, documents, and financial records. Industry-specific records such as vehicles, workshop repair orders, inspections, and maintenance history are provided by optional vertical modules. Every request resolves a tenant context from the authenticated membership; repositories and database policies must scope reads and writes to that tenant.
 
 Core bounded modules:
 
@@ -10,8 +10,9 @@ Core bounded modules:
 | --- | --- | --- |
 | Identity & tenancy | users, memberships, locations, roles, permissions, sessions, audit | 1 |
 | Workforce | employee profiles, qualifications, schedules, attendance, leave | 2/3 |
-| CRM | customers, contacts, vehicles, ownership and communication history | 2 |
-| Workshop | orders, operations, status transitions, check-in/out, approvals | 2/3 |
+| Customer relationships | customers, contacts, communication history | 2 |
+| Assets | generic equipment/assets and ownership; optional vehicle specialization | 2+ |
+| Work management | jobs, work items, status transitions, approvals and service-specific workflows | 2/3 |
 | Work execution | tasks, checklists, work sessions, productivity | 2 |
 | Planning | appointments, resources, capacity and conflicts | 2/3 |
 | Inventory | products, suppliers, purchase orders, reservations and movements | 3 |
@@ -20,6 +21,15 @@ Core bounded modules:
 | Reporting | read models, exports and role-specific dashboards | 2/3 |
 
 Every module exposes application commands/queries, domain rules, persistence mappings, REST endpoints, and integration events. Cross-module writes use transactions and an outbox event; long-running work runs in background jobs.
+
+### Industry modules and terminology
+
+- Keep identity, tenancy, permissions, locations, workforce, customer relationships, scheduling, documents, and billing capabilities reusable across industries.
+- Treat industry packs as optional modules that contribute their own data, workflows, permissions, navigation, and terminology. Examples include workshop operations with vehicle/repair records and field-service operations for cleaning or electrical businesses.
+- A tenant must be able to activate only the modules it uses. Module visibility in the UI is not authorization: the API must enforce tenant module state and permissions on every protected operation.
+- Do not make a generic customer, job, asset, or task depend on a vehicle or workshop-specific field. Use explicit extensions/relationships for specialized data rather than nullable fields that encode one industry's assumptions.
+- User-facing labels should use neutral core terms by default. A selected industry module may add contextual labels such as “Fahrzeug”, “Werkstattauftrag” or “Einsatz”, without changing the meaning of shared records.
+- New features should state whether they belong to the shared core or a vertical module before implementation. Existing automotive workflows remain supported as one first-class module while the shared model is generalized incrementally.
 
 ## 2. Recommended architecture
 

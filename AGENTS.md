@@ -3,20 +3,25 @@
 
 ## 1. Projektübersicht
 
-Grivko ist eine professionelle, digitale Werkstattsoftware
-zur Verwaltung und Optimierung betrieblicher Abläufe
-in Kfz- und Motorradwerkstätten.
+Grivko ist eine professionelle, digitale und modulare
+Betriebsplattform für Dienstleistungsunternehmen
+verschiedener Branchen. Dazu gehören beispielsweise
+Reinigungsdienste, Elektrofachbetriebe sowie Kfz- und
+Motorradwerkstätten.
 
-Die Software soll Werkstattmitarbeiter und Inhaber
-bei ihrer täglichen Arbeit unterstützen, administrative
-Aufgaben reduzieren und Arbeitsabläufe vereinfachen.
+Die Software soll Unternehmen und ihre Teams bei der
+täglichen Arbeit unterstützen, administrative Aufgaben
+reduzieren und Arbeitsabläufe vereinfachen. Ein gemeinsamer
+Kern stellt branchenübergreifende Funktionen bereit;
+optionale Branchenmodule ergänzen spezielle Daten und
+Arbeitsabläufe.
 
 Die Anwendung muss auch für technisch weniger erfahrene
 Mitarbeiter intuitiv und zuverlässig bedienbar sein.
 
 ## 2. Übergeordnete Projektziele
 
-- Digitalisierung von Werkstattprozessen
+- Digitalisierung betrieblicher Prozesse
 - Reduzierung administrativer Tätigkeiten
 - Vermeidung von doppelter Datenerfassung
 - Effiziente Auftragsverwaltung
@@ -24,27 +29,38 @@ Mitarbeiter intuitiv und zuverlässig bedienbar sein.
 - Transparente Arbeitsabläufe
 - Hohe Benutzerfreundlichkeit
 - Datenschutz und Datensicherheit
-- Zuverlässigkeit im täglichen Werkstattbetrieb
+- Zuverlässigkeit im täglichen Betrieb
 - Langfristige Wartbarkeit und Erweiterbarkeit
 
 Qualität, Sicherheit und Zuverlässigkeit haben Vorrang
 vor einer möglichst schnellen Implementierung.
 
-## 3. Fachliche Funktionsbereiche
+### Branchenmodule und gemeinsame Plattform
 
-Die Software umfasst oder soll perspektivisch folgende
-Funktionsbereiche unterstützen:
+- Grivko darf im Kernmodell keine Werkstatt oder andere einzelne Branche voraussetzen.
+- Gemeinsame Begriffe und Modelle verwenden, etwa Betrieb, Standort, Kunde, Anlage/Arbeitsmittel, Auftrag/Einsatz, Aufgabe, Mitarbeiter, Termin und Dokument.
+- Branchenbezogene Funktionen gehören in optionale Module. Beispiele: Fahrzeuge, FIN/VIN, Reparaturhistorie und Fahrzeugannahme im Werkstattmodul; objektspezifische Einsatzplanung im Reinigungs- oder Elektro-Modul.
+- Branchenmodule dürfen gemeinsame Kernfunktionen erweitern, aber nicht deren Bedeutung branchenfremd umdefinieren.
+- Module müssen je Mandant aktivierbar sein; UI-Ausblendung ersetzt keine API-Berechtigungs- und Modulprüfung.
+- Sichtbare Standardtexte sollen branchenneutral sein. Branchenspezifische Begriffe erscheinen nur im passenden Modul oder Branchenkontext.
+- Bei jeder neuen Funktion ist festzuhalten, ob sie zum gemeinsamen Kern oder zu einem Branchenmodul gehört. Bestehende Werkstattfunktionen bleiben als vollwertiges Modul erhalten und werden schrittweise auf gemeinsame Konzepte ausgerichtet.
+
+## 3. Gemeinsame Plattformfunktionen und Branchenmodule
+
+Die gemeinsame Plattform umfasst branchenübergreifende
+Funktionsbereiche. Branchenmodule ergänzen diese um
+spezialisierte Daten und Abläufe:
 
 ### Kundenverwaltung
 
 - Privat- und Geschäftskunden
 - Kontaktdaten
 - Kundenhistorie
-- Fahrzeugzuordnungen
+- Zuordnungen zu Anlagen, Arbeitsmitteln oder anderen Ressourcen
 - Dokumente und Notizen
 - Kommunikationshistorie
 
-### Fahrzeugverwaltung
+### Branchenmodul: Fahrzeuge für Kfz- und Motorradbetriebe
 
 - Pkw und Motorräder
 - Fahrzeugstammdaten
@@ -55,7 +71,7 @@ Funktionsbereiche unterstützen:
 - Reparaturhistorie
 - Fahrzeugbezogene Dokumente und Bilder
 
-### Auftragsverwaltung
+### Branchenmodul: Werkstattaufträge und Reparaturabläufe
 
 - Werkstattaufträge
 - Fahrzeugannahme
@@ -68,10 +84,10 @@ Funktionsbereiche unterstützen:
 - Dokumentation durchgeführter Arbeiten
 - Auftragshistorie
 
-### Zeiterfassung
+### Gemeinsames Modul: Arbeitszeit und Anwesenheit
 
 - Arbeitszeiterfassung
-- Auftragsbezogene Zeiterfassung
+- Auftrags- oder einsatzbezogene Zeiterfassung
 - Pausenzeiten
 - An- und Abwesenheiten
 - Korrekturen mit nachvollziehbarer Historie
@@ -80,9 +96,9 @@ Funktionsbereiche unterstützen:
 - Offlinefähige Zeiterfassungsterminals
 - Auswertungen
 
-### Kalender und Aufgaben
+### Gemeinsames Modul: Kalender und Aufgaben
 
-- Werkstatttermine
+- Termine und Einsätze
 - Mitarbeiterplanung
 - Aufgaben und To-dos
 - Erinnerungen
@@ -90,16 +106,16 @@ Funktionsbereiche unterstützen:
 - Terminüberschneidungen
 - Kapazitätsplanung
 
-### Dokumentenverwaltung
+### Gemeinsames Modul: Dokumentenverwaltung
 
 - Kundenbezogene Dokumente
-- Fahrzeugbezogene Dokumente
-- Auftragsbezogene Dokumente
+- Anlagen-/Arbeitsmittelbezogene Dokumente
+- Auftrags- und einsatzbezogene Dokumente
 - Bilder und Anhänge
 - Sichere Dateispeicherung
 - Optionale DMS-Integration
 
-### Benachrichtigungen
+### Gemeinsames Modul: Benachrichtigungen
 
 - Push-Benachrichtigungen
 - Interne Benachrichtigungen
@@ -107,9 +123,9 @@ Funktionsbereiche unterstützen:
 - Statusänderungen
 - Benutzerbezogene Einstellungen
 
-### Administration
+### Gemeinsames Modul: Administration
 
-- Werkstattverwaltung
+- Betriebs- und Standortverwaltung
 - Mitarbeiterverwaltung
 - Rollen und Berechtigungen
 - Mandantenverwaltung
@@ -483,10 +499,11 @@ technische Begründung.
 Größere Architekturänderungen müssen vor der
 Implementierung abgestimmt werden.
 
-## 10. Werkstattspezifische UX-Anforderungen
+## 10. Anforderungen für den täglichen Servicebetrieb
 
-Die Software wird im täglichen Werkstattbetrieb
-verwendet.
+Die Software wird im Arbeitsalltag unterschiedlicher
+Dienstleistungsbetriebe verwendet, beispielsweise in
+Werkstätten, Reinigungsdiensten und Elektrofachbetrieben.
 
 Dabei sind folgende Bedingungen zu berücksichtigen:
 
@@ -623,7 +640,7 @@ Migrations- oder Versionierungsstrategie erforderlich.
 ## 15. Datenbank und Datenintegrität
 
 Die Datenbank ist eine zentrale Grundlage
-des Werkstattbetriebs.
+der betrieblichen Abläufe.
 
 Datenverluste und inkonsistente Zustände müssen
 durch geeignete technische Maßnahmen verhindert werden.

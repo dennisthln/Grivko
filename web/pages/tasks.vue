@@ -167,7 +167,7 @@ onMounted(load)
     <UiPageHeader
       eyebrow="Teamarbeit & Organisation"
       title="Aufgaben"
-      description="Operative Aufgaben für Werkstatt, Halle, Werkzeuge und Fuhrpark."
+      description="Operative Aufgaben für Teams, Standorte, Arbeitsmittel und Einsätze."
     >
       <template #actions>
         <UiButton

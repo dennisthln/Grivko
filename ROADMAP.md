@@ -4,13 +4,13 @@
 
 Repository, Docker, configuration, API error contract, health checks, tenant-aware identity, JWT login, roles/permissions, OpenAPI, Nuxt shell, Flutter shell, and CI checks.
 
-## Phase 2 — core workshop MVP
+## Phase 2 — shared operations core and first industry module
 
-Employees and schedules; attendance including breaks and overnight shifts; customers and vehicles; order/operation lifecycle; tasks and independent work sessions; appointments; dashboards; SignalR updates; PostgreSQL integration tests.
+Employees and schedules; attendance including breaks and overnight shifts; customer relationships; generic asset and work records; tasks and independent work sessions; appointments; dashboards; SignalR updates; PostgreSQL integration tests. Keep vehicle data and workshop order/repair lifecycles in an automotive and motorcycle workshop module built on the shared core.
 
 ## Phase 3 — advanced operations
 
-Resource capacity, inventory and suppliers, estimates and invoices, vehicle reception/handover, leave workflows, reporting exports, documents, audit views, and German financial document rules.
+Resource capacity, inventory and suppliers, estimates and invoices, leave workflows, reporting exports, documents, audit views, and German financial document rules. Add industry-specific extensions such as vehicle reception/handover as optional modules.
 
 ## Phase 4 — commercial extensions
 

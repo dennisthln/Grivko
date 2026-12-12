@@ -1,6 +1,8 @@
-# Werkstatt OS
+# Grivko
 
-Werkstatt OS is a modular workshop-management platform for automotive and motorcycle repair businesses. The repository is a monorepo containing the ASP.NET Core API, Nuxt 4 administration application, and Flutter employee application.
+Grivko is a modular operations platform for service businesses. It is designed to support teams such as cleaning services, electricians, automotive workshops, and motorcycle workshops through a shared operational core and optional industry modules. The repository is a monorepo containing the ASP.NET Core API, Nuxt 4 administration application, and Flutter employee application.
+
+Industry-specific capabilities such as vehicle records, workshop orders, inspections, and repair history belong to optional vertical modules. The shared core should use neutral concepts for customers, assets, work, scheduling, staff, documents, and billing so that no industry has to adopt another industry's terminology or data model.
 
 ## Phase 1 status
 
