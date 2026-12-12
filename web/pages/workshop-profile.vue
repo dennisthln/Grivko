@@ -165,8 +165,9 @@ onMounted(loadProfile)
 </script>
 
 <template>
-  <div class="profile-page">
-    <UiPageHeader eyebrow="Administration" title="Werkstattprofil" description="Stammdaten deiner Werkstatt und ihrer Standorte verwalten." />
+  <BackofficeFrame>
+    <div class="profile-page">
+      <UiPageHeader eyebrow="Administration" title="Werkstattprofil" description="Stammdaten deiner Werkstatt und ihrer Standorte verwalten." />
 
     <div v-if="loading" class="loading" role="status" aria-live="polite">Werkstattprofil wird geladen…</div>
     <section v-else-if="pageError" class="state-panel" role="alert">
@@ -254,7 +255,8 @@ onMounted(loadProfile)
         <UiButton type="submit" :loading="saving">Änderungen speichern</UiButton>
       </div>
     </form>
-  </div>
+    </div>
+  </BackofficeFrame>
 </template>
 
 <style scoped lang="scss">
