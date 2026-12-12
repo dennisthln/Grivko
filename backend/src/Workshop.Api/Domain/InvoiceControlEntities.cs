@@ -1,5 +1,40 @@
 namespace Workshop.Api.Domain;
 
+// Offers are a separate aggregate and deliberately have no invoice/payment relationships.
+public sealed class Offer
+{
+    public Guid Id { get; set; } = Guid.NewGuid(); public Guid TenantId { get; set; } public Guid CustomerId { get; set; }
+    public Guid? WorkOrderId { get; set; } public string Status { get; set; } = "Draft"; public string? OfferNumber { get; set; }
+    public DateOnly OfferDate { get; set; } public DateOnly ValidUntil { get; set; } public string TemplateKey { get; set; } = "Classic";
+    public string? Notes { get; set; } public string? RecipientJson { get; set; } public string? SellerSnapshotJson { get; set; }
+    public string? CustomerSnapshotJson { get; set; } public string? TaxProfileSnapshotJson { get; set; } public decimal NetTotal { get; set; }
+    public decimal TaxTotal { get; set; } public decimal GrossTotal { get; set; } public long Version { get; set; } = 1;
+    public DateTimeOffset CreatedAt { get; set; } = DateTimeOffset.UtcNow; public DateTimeOffset UpdatedAt { get; set; } = DateTimeOffset.UtcNow;
+    public DateTimeOffset? FinalizedAt { get; set; } public Guid? FinalizedByUserId { get; set; }
+    public ICollection<OfferItem> Items { get; set; } = []; public OfferArtifact? Artifact { get; set; }
+}
+public sealed class OfferItem
+{
+    public Guid Id { get; set; } = Guid.NewGuid(); public Guid TenantId { get; set; } public Guid OfferId { get; set; }
+    public string Type { get; set; } = "Labor"; public string Description { get; set; } = ""; public decimal Quantity { get; set; }
+    public string Unit { get; set; } = "Stk."; public decimal UnitNet { get; set; } public string DiscountKind { get; set; } = "None";
+    public decimal DiscountValue { get; set; } public string TaxCategory { get; set; } = "StandardRate"; public decimal TaxRate { get; set; }
+    public string? TaxReason { get; set; } public decimal Net { get; set; } public decimal Tax { get; set; } public decimal Gross { get; set; }
+}
+public sealed class OfferArtifact
+{
+    public Guid Id { get; set; } = Guid.NewGuid(); public Guid TenantId { get; set; } public Guid OfferId { get; set; }
+    public byte[] Bytes { get; set; } = []; public string Sha256 { get; set; } = ""; public long ByteLength { get; set; }
+    public string MimeType { get; set; } = "application/pdf"; public string GeneratorVersion { get; set; } = "offer-pdf-v1";
+    public DateTimeOffset CreatedAt { get; set; } = DateTimeOffset.UtcNow;
+}
+public sealed class OfferAuditEvent
+{
+    public Guid Id { get; set; } = Guid.NewGuid(); public Guid TenantId { get; set; } public Guid OfferId { get; set; }
+    public Guid? ActorUserId { get; set; } public string Action { get; set; } = ""; public DateTimeOffset OccurredAt { get; set; } = DateTimeOffset.UtcNow;
+    public string? Details { get; set; }
+}
+
 public sealed class BillingProfile
 {
     public Guid Id { get; set; } = Guid.NewGuid();

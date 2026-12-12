@@ -46,6 +46,10 @@ public sealed class WorkshopDbContext(DbContextOptions<WorkshopDbContext> option
     public DbSet<PartReservation> PartReservations => Set<PartReservation>();
     public DbSet<StockMovement> StockMovements => Set<StockMovement>();
     public DbSet<Invoice> Invoices => Set<Invoice>();
+    public DbSet<Offer> Offers => Set<Offer>();
+    public DbSet<OfferItem> OfferItems => Set<OfferItem>();
+    public DbSet<OfferArtifact> OfferArtifacts => Set<OfferArtifact>();
+    public DbSet<OfferAuditEvent> OfferAuditEvents => Set<OfferAuditEvent>();
     public DbSet<InvoiceItem> InvoiceItems => Set<InvoiceItem>();
     public DbSet<Payment> Payments => Set<Payment>();
     public DbSet<BillingProfile> BillingProfiles => Set<BillingProfile>();
@@ -74,6 +78,10 @@ public sealed class WorkshopDbContext(DbContextOptions<WorkshopDbContext> option
 
     protected override void OnModelCreating(ModelBuilder modelBuilder)
     {
+        modelBuilder.Entity<Offer>(e => { e.ToTable("offers"); e.HasKey(x => x.Id); e.HasAlternateKey(x => new { x.TenantId, x.Id }); e.HasIndex(x => new { x.TenantId, x.OfferNumber }).IsUnique().HasFilter("\"OfferNumber\" IS NOT NULL"); e.HasIndex(x => new { x.TenantId, x.Status, x.OfferDate }); e.Property(x => x.Version).IsConcurrencyToken(); e.Property(x => x.RecipientJson).HasColumnType("jsonb"); e.Property(x => x.SellerSnapshotJson).HasColumnType("jsonb"); e.Property(x => x.CustomerSnapshotJson).HasColumnType("jsonb"); e.Property(x => x.TaxProfileSnapshotJson).HasColumnType("jsonb"); e.Property(x => x.NetTotal).HasPrecision(12,2); e.Property(x => x.TaxTotal).HasPrecision(12,2); e.Property(x => x.GrossTotal).HasPrecision(12,2); e.HasOne<Customer>().WithMany().HasForeignKey(x => new { x.TenantId, x.CustomerId }).HasPrincipalKey(x => new { x.TenantId, x.Id }).OnDelete(DeleteBehavior.Restrict); e.HasOne<WorkOrder>().WithMany().HasForeignKey(x => new { x.TenantId, x.WorkOrderId }).HasPrincipalKey(x => new { x.TenantId, x.Id }).OnDelete(DeleteBehavior.Restrict); e.HasOne<Membership>().WithMany().HasForeignKey(x => new { x.TenantId, x.FinalizedByUserId }).HasPrincipalKey(x => new { x.TenantId, x.UserId }).OnDelete(DeleteBehavior.Restrict); e.HasMany(x => x.Items).WithOne().HasForeignKey(x => new { x.TenantId, x.OfferId }).HasPrincipalKey(x => new { x.TenantId, x.Id }).OnDelete(DeleteBehavior.Cascade); });
+        modelBuilder.Entity<OfferItem>(e => { e.ToTable("offer_items"); e.HasKey(x => x.Id); e.HasIndex(x => new { x.TenantId, x.OfferId }); e.Property(x => x.Quantity).HasPrecision(12,3); foreach (var p in new[] { nameof(OfferItem.UnitNet), nameof(OfferItem.DiscountValue), nameof(OfferItem.TaxRate), nameof(OfferItem.Net), nameof(OfferItem.Tax), nameof(OfferItem.Gross) }) e.Property<decimal>(p).HasPrecision(12,2); });
+        modelBuilder.Entity<OfferArtifact>(e => { e.ToTable("offer_artifacts"); e.HasKey(x => x.Id); e.HasIndex(x => new { x.TenantId, x.OfferId }).IsUnique(); e.HasOne<Offer>().WithOne(x => x.Artifact).HasForeignKey<OfferArtifact>(x => new { x.TenantId, x.OfferId }).HasPrincipalKey<Offer>(x => new { x.TenantId, x.Id }).OnDelete(DeleteBehavior.Restrict); });
+        modelBuilder.Entity<OfferAuditEvent>(e => { e.ToTable("offer_audit_events"); e.HasKey(x => x.Id); e.HasIndex(x => new { x.TenantId, x.OfferId, x.OccurredAt }); e.HasOne<Offer>().WithMany().HasForeignKey(x => new { x.TenantId, x.OfferId }).HasPrincipalKey(x => new { x.TenantId, x.Id }).OnDelete(DeleteBehavior.Restrict); e.HasOne<Membership>().WithMany().HasForeignKey(x => new { x.TenantId, x.ActorUserId }).HasPrincipalKey(x => new { x.TenantId, x.UserId }).OnDelete(DeleteBehavior.Restrict); });
         modelBuilder.Entity<Tenant>(e =>
         {
             e.ToTable("tenants");
