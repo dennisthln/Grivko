@@ -59,6 +59,7 @@ const groups = [
     links: [
       { label: 'Lager & Teile', to: '/inventory', icon: 'inventory' },
       { label: 'Rechnungen', to: '/invoices', icon: 'invoices' },
+      { label: 'Angebote', to: '/offers', icon: 'invoices' },
       { label: 'Berichte', to: '/reports', icon: 'reports' },
     ],
   },

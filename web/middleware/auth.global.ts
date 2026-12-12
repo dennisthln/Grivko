@@ -19,7 +19,7 @@ export default defineNuxtRouteMiddleware(async (to) => {
   }
   const employeeOnly = to.path === '/employee' || to.path.startsWith('/employee/')
   const employeeAllowed = employeeOnly || ['/work-orders', '/tasks', '/calendar', '/quality-control', '/resources', '/customers', '/vehicles', '/notifications', '/leave', '/letters', '/documents'].some(path => to.path === path || to.path.startsWith(`${path}/`))
-  const employeeWritePage = ['/work-orders/new', '/customers/new', '/staff', '/inventory', '/invoices', '/reports', '/settings', '/workshop-profile'].some(path => to.path === path || to.path.startsWith(`${path}/`))
+  const employeeWritePage = ['/work-orders/new', '/customers/new', '/staff', '/inventory', '/invoices', '/offers', '/reports', '/settings', '/workshop-profile'].some(path => to.path === path || to.path.startsWith(`${path}/`))
   if (!auth.isAdmin && (!employeeAllowed || employeeWritePage)) return navigateTo('/employee')
   if (auth.isAdmin && employeeOnly) return navigateTo('/dashboard')
 })
